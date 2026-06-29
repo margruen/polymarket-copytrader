@@ -21,6 +21,16 @@ class Trade:
     ts: str          # ISO timestamp string, sortable
 
 
+@dataclass(frozen=True)
+class Position:
+    market_id: str
+    side: str
+    cost_usdc: float       # capital deployed (cost basis)
+    realized_pnl: float    # USDC, realized on resolution/exit
+    resolved: bool
+    resolved_at: str | None
+
+
 class DataAPI:
     """Read-only client for the Polymarket data API."""
 
@@ -46,6 +56,38 @@ class DataAPI:
         resp.raise_for_status()
         trades = [self._parse_trade(row, address) for row in resp.json()]
         return sorted(trades, key=lambda t: (t.ts, t.trade_id))
+
+    async def positions(self, address: str) -> list["Position"]:
+        resp = await self._client.get(
+            f"{self._base}/positions", params={"user": address}
+        )
+        resp.raise_for_status()
+        return [self._parse_position(row) for row in resp.json()]
+
+    async def large_trades(self, min_usdc: float, limit: int = 500) -> list[str]:
+        resp = await self._client.get(
+            f"{self._base}/trades", params={"limit": limit}
+        )
+        resp.raise_for_status()
+        seen: list[str] = []
+        for row in resp.json():
+            notional = float(row["size"]) * float(row["price"])
+            if notional >= min_usdc:
+                addr = row["proxyWallet"]
+                if addr not in seen:
+                    seen.append(addr)
+        return seen
+
+    @staticmethod
+    def _parse_position(row: dict) -> "Position":
+        return Position(
+            market_id=row["market"],
+            side=row["outcome"],
+            cost_usdc=float(row["initialValue"]),
+            realized_pnl=float(row["realizedPnl"]),
+            resolved=bool(row.get("redeemable")) or row.get("resolvedAt") is not None,
+            resolved_at=row.get("resolvedAt"),
+        )
 
     @staticmethod
     def _parse_entry(row: dict) -> LeaderboardEntry:
