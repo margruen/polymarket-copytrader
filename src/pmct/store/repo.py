@@ -223,3 +223,114 @@ async def set_halted(db: aiosqlite.Connection, halted: bool) -> None:
         "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         ("1" if halted else "0",),
     )
+
+
+async def record_execution(
+    db: aiosqlite.Connection, *, exec_id: str, signal_id: str | None, mode: str,
+    action: str, shares: float, size_usdc: float, price: float,
+    order_id: str | None, result: str, ts: str,
+) -> None:
+    await db.execute(
+        "INSERT INTO executions (id, signal_id, mode, action, shares, size_usdc, "
+        "price, order_id, result, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (exec_id, signal_id, mode, action, shares, size_usdc, price, order_id,
+         result, ts),
+    )
+
+
+async def daily_spent_usdc(db: aiosqlite.Connection, day_prefix: str) -> float:
+    rows = await db.execute_fetchall(
+        "SELECT COALESCE(SUM(size_usdc), 0) FROM executions "
+        "WHERE action = 'BUY' AND result IN ('filled', 'partial') "
+        "AND ts LIKE ?",
+        (day_prefix + "%",),
+    )
+    return rows[0][0]
+
+
+async def count_open_positions(db: aiosqlite.Connection) -> int:
+    rows = await db.execute_fetchall(
+        "SELECT COUNT(*) FROM copied_positions WHERE status = 'open'"
+    )
+    return rows[0][0]
+
+
+async def open_copy(
+    db: aiosqlite.Connection, *, market_id: str, side: str, source_address: str,
+    copy_ratio: float, shares: float, size_usdc: float, entry_price: float,
+    opened_at: str,
+) -> None:
+    await db.execute(
+        "INSERT INTO copied_positions (market_id, side, source_address, "
+        "copy_ratio, shares, size_usdc, entry_price, opened_at, status) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open') "
+        "ON CONFLICT(market_id, side) DO UPDATE SET "
+        "shares = copied_positions.shares + excluded.shares, "
+        "size_usdc = copied_positions.size_usdc + excluded.size_usdc, "
+        "status = 'open'",
+        (market_id, side, source_address, copy_ratio, shares, size_usdc,
+         entry_price, opened_at),
+    )
+
+
+async def get_copy_full(
+    db: aiosqlite.Connection, market_id: str, side: str
+) -> dict | None:
+    rows = await db.execute_fetchall(
+        "SELECT market_id, side, source_address, copy_ratio, shares, size_usdc, "
+        "entry_price, status FROM copied_positions WHERE market_id = ? AND side = ?",
+        (market_id, side),
+    )
+    if not rows:
+        return None
+    keys = ["market_id", "side", "source_address", "copy_ratio", "shares",
+            "size_usdc", "entry_price", "status"]
+    return dict(zip(keys, rows[0]))
+
+
+async def reduce_copy(
+    db: aiosqlite.Connection, market_id: str, side: str, shares_removed: float
+) -> None:
+    await db.execute(
+        "UPDATE copied_positions SET shares = shares - ? "
+        "WHERE market_id = ? AND side = ?",
+        (shares_removed, market_id, side),
+    )
+
+
+async def close_copy(
+    db: aiosqlite.Connection, market_id: str, side: str, status: str = "closed"
+) -> None:
+    await db.execute(
+        "UPDATE copied_positions SET status = ?, shares = 0 "
+        "WHERE market_id = ? AND side = ?",
+        (status, market_id, side),
+    )
+
+
+async def list_open_copies(db: aiosqlite.Connection) -> list[dict]:
+    rows = await db.execute_fetchall(
+        "SELECT market_id, side, source_address, copy_ratio, shares, size_usdc, "
+        "entry_price, status FROM copied_positions WHERE status = 'open'"
+    )
+    keys = ["market_id", "side", "source_address", "copy_ratio", "shares",
+            "size_usdc", "entry_price", "status"]
+    return [dict(zip(keys, r)) for r in rows]
+
+
+async def execute_pickup(db: aiosqlite.Connection, signal_id: str) -> bool:
+    """Atomically flip approved -> executing. True if this caller won the race."""
+    cur = await db.execute(
+        "UPDATE signals SET status = 'executing' "
+        "WHERE id = ? AND status = 'approved'",
+        (signal_id,),
+    )
+    return cur.rowcount == 1
+
+
+async def set_signal_status(
+    db: aiosqlite.Connection, signal_id: str, status: str
+) -> None:
+    await db.execute(
+        "UPDATE signals SET status = ? WHERE id = ?", (status, signal_id)
+    )
