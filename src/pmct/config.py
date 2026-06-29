@@ -1,0 +1,40 @@
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Runtime configuration. All values overridable via PMCT_* env vars or .env."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="PMCT_", env_file=".env", extra="ignore"
+    )
+
+    # --- mode / safety ---
+    mode: Literal["paper", "live"] = "paper"
+    max_per_trade_usdc: float = 50.0
+    max_daily_usdc: float = 200.0
+    max_open_positions: int = 10
+
+    # --- sizing ---
+    default_copy_usdc: float = 50.0
+    max_slippage_bps: int = 200  # 2% slippage bound on IOC fills
+
+    # --- screener thresholds ---
+    min_entry_source_usdc: float = 500.0   # ignore tiny source entries
+    consensus_n: int = 2                    # >=N tracked accounts => consensus boost
+    scorer_min_resolved: int = 20           # min resolved markets to be rankable
+    scorer_min_roi: float = 0.0             # min ROI fraction to be tracked
+    scorer_window_days: int = 90            # recency window for secondary PnL
+
+    # --- infra ---
+    db_path: str = "pmct.db"
+    data_api_base: str = "https://data-api.polymarket.com"
+    gamma_api_base: str = "https://gamma-api.polymarket.com"
+    clob_api_base: str = "https://clob.polymarket.com"
+    ntfy_base: str = "https://ntfy.sh"
+    ntfy_topic: str = ""
+    ntfy_token: str = ""
+
+    # --- live key (never logged; only read when mode == live) ---
+    private_key: str = ""
