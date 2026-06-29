@@ -28,6 +28,14 @@ class GammaAPI:
     async def is_resolved(self, market_id: str) -> bool:
         return (await self.market(market_id)).resolved
 
+    async def token_id(self, market_id: str, side: str) -> str:
+        resp = await self._client.get(f"{self._base}/markets/{market_id}")
+        resp.raise_for_status()
+        row = resp.json()
+        outcomes = row["outcomes"]
+        token_ids = row["clobTokenIds"]
+        return token_ids[outcomes.index(side)]
+
     @staticmethod
     def _parse(row: dict) -> Market:
         status = (row.get("umaResolutionStatus") or "").lower()
