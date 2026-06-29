@@ -1,0 +1,59 @@
+from datetime import datetime
+
+import aiosqlite
+
+from pmct.backtest import store
+
+
+async def fetch_account(data_api, db: aiosqlite.Connection, address: str) -> int:
+    """Fetch an account's activity since its cursor; upsert; advance cursor.
+
+    Returns the number of trades fetched this call. Resumable: re-running only
+    pulls trades newer than the stored cursor.
+    """
+    cursor = await store.get_cursor(db, address)
+    trades = await data_api.activity(address, since=cursor)
+    for t in trades:
+        await store.upsert_trade(
+            db, address=t.address, trade_id=t.trade_id, market_id=t.market_id,
+            side=t.side, action=t.action, size=t.size, price=t.price, ts=t.ts,
+        )
+    if trades:
+        newest = max(t.ts for t in trades)
+        await store.set_cursor(db, address, newest)
+    return len(trades)
+
+
+def _epoch(iso_ts: str) -> int:
+    return int(datetime.fromisoformat(iso_ts).timestamp())
+
+
+async def fetch_all(
+    data_api, gamma_api, clob_api, db: aiosqlite.Connection, *,
+    candidates: list[str],
+) -> None:
+    """Full fetch: each candidate's activity, then per-market resolution +
+    per-token price series spanning that token's trades."""
+    for address in candidates:
+        await fetch_account(data_api, db, address)
+
+    # distinct (market_id, side) and their trade-time spans, from the cache
+    rows = await db.execute_fetchall(
+        "SELECT market_id, side, MIN(ts), MAX(ts) FROM bt_trades GROUP BY market_id, side"
+    )
+    seen_markets: set[str] = set()
+    for market_id, side, min_ts, max_ts in rows:
+        if market_id not in seen_markets:
+            res = await gamma_api.resolution(market_id)
+            await store.upsert_resolution(
+                db, market_id=res.market_id, resolved=res.resolved,
+                winning_outcome=res.winning_outcome, volume=res.volume,
+                end_date=res.end_date,
+            )
+            seen_markets.add(market_id)
+        token_id = await clob_api.token_id(market_id, side)
+        series = await clob_api.prices_history(
+            token_id, start_ts=_epoch(min_ts), end_ts=_epoch(max_ts) + 3600,
+            fidelity=1,
+        )
+        await store.insert_price_points(db, token_id, series)
