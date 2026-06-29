@@ -38,6 +38,8 @@ async def _scheduler(settings: Settings):  # pragma: no cover - long-running loo
     )
 
     async def send(signal, nonce):
+        if not settings.ntfy_topic:
+            return  # no ntfy configured: approve from the dashboard instead
         async with httpx.AsyncClient(timeout=15.0) as client:
             await notify(
                 client, signal, ntfy_base=settings.ntfy_base,
