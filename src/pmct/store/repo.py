@@ -334,3 +334,19 @@ async def set_signal_status(
     await db.execute(
         "UPDATE signals SET status = ? WHERE id = ?", (status, signal_id)
     )
+
+
+async def list_pending_unnotified(db: aiosqlite.Connection) -> list[dict]:
+    rows = await db.execute_fetchall(
+        f"SELECT {_SIGNAL_COLUMNS} FROM signals "
+        "WHERE status = 'pending' AND nonce IS NULL ORDER BY created_at"
+    )
+    return [_signal_row_to_dict(r) for r in rows]
+
+
+async def list_approved(db: aiosqlite.Connection) -> list[dict]:
+    rows = await db.execute_fetchall(
+        f"SELECT {_SIGNAL_COLUMNS} FROM signals WHERE status = 'approved' "
+        "ORDER BY created_at"
+    )
+    return [_signal_row_to_dict(r) for r in rows]
