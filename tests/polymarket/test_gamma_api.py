@@ -5,16 +5,11 @@ from pmct.polymarket.gamma_api import GammaAPI, Market
 
 
 @respx.mock
-async def test_market_parses_resolution_fields():
+async def test_market_resolution_from_closed_flag():
     respx.get("https://gamma-api.polymarket.com/markets/m1").mock(
         return_value=httpx.Response(
             200,
-            json={
-                "id": "m1",
-                "question": "Will X happen?",
-                "closed": True,
-                "umaResolutionStatus": "resolved",
-            },
+            json={"id": "m1", "question": "Will X happen?", "closed": True},
         )
     )
     api = GammaAPI(base="https://gamma-api.polymarket.com")
@@ -27,9 +22,7 @@ async def test_market_parses_resolution_fields():
 async def test_is_resolved_false_for_open_market():
     respx.get("https://gamma-api.polymarket.com/markets/m2").mock(
         return_value=httpx.Response(
-            200,
-            json={"id": "m2", "question": "Open?", "closed": False,
-                  "umaResolutionStatus": ""},
+            200, json={"id": "m2", "question": "Open?", "closed": False},
         )
     )
     api = GammaAPI(base="https://gamma-api.polymarket.com")

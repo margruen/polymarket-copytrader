@@ -1,29 +1,14 @@
-import httpx
-import respx
-
-from pmct.polymarket.gamma_api import GammaAPI
 from pmct.bookprovider import make_get_book
 
 
-@respx.mock
-async def test_token_id_maps_side_to_clob_token():
-    respx.get("https://gamma-api.polymarket.com/markets/m1").mock(
-        return_value=httpx.Response(200, json={
-            "id": "m1", "question": "Q", "closed": False,
-            "umaResolutionStatus": "",
-            "outcomes": ["Yes", "No"],
-            "clobTokenIds": ["tokYES", "tokNO"],
-        })
-    )
-    api = GammaAPI(base="https://gamma-api.polymarket.com")
-    assert await api.token_id("m1", "No") == "tokNO"
-    await api.aclose()
+async def test_make_get_book_routes_via_token_id():
+    """The book provider resolves (market, side) -> token_id, then fetches book.
 
-
-async def test_make_get_book_uses_token_id():
-    class FakeGamma:
-        async def token_id(self, market_id, side):
-            return f"tok-{market_id}-{side}"
+    Its first arg is any object exposing token_id(condition_id, side); at runtime
+    that is the ClobAPI (markets/{conditionId}.tokens)."""
+    class FakeMarket:
+        async def token_id(self, condition_id, side):
+            return f"tok-{condition_id}-{side}"
 
     class FakeClob:
         def __init__(self):
@@ -34,7 +19,7 @@ async def test_make_get_book_uses_token_id():
             return {"asks": [(0.5, 10.0)], "bids": [(0.49, 10.0)]}
 
     clob = FakeClob()
-    get_book = make_get_book(FakeGamma(), clob)
-    book = await get_book("m1", "YES")
-    assert clob.seen == "tok-m1-YES"
+    get_book = make_get_book(FakeMarket(), clob)
+    book = await get_book("0xc1", "Yes")
+    assert clob.seen == "tok-0xc1-Yes"
     assert book["asks"] == [(0.5, 10.0)]

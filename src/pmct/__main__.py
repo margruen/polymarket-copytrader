@@ -12,7 +12,6 @@ from pmct.notifier import notify
 from pmct.placer import PaperPlacer, LivePlacer
 from pmct.polymarket.clob import ClobAPI
 from pmct.polymarket.data_api import DataAPI
-from pmct.polymarket.gamma_api import GammaAPI
 from pmct.refresh import refresh_tracked
 from pmct.service import run_once
 from pmct.store.db import connect, init_db
@@ -27,9 +26,11 @@ def _now_iso() -> str:  # pragma: no cover - trivial clock
 
 async def _scheduler(settings: Settings):  # pragma: no cover - long-running loop
     data = DataAPI(settings.data_api_base)
-    gamma = GammaAPI(settings.gamma_api_base)
     clob = ClobAPI(settings.clob_api_base)
-    get_book = make_get_book(gamma, clob)
+    # CLOB serves both resolution (markets/{conditionId}.closed) and book routing
+    # (markets/{conditionId}.tokens -> token_id), keyed by the conditionId the
+    # data-api returns as `market`.
+    get_book = make_get_book(clob, clob)
     placer = (
         LivePlacer(settings.private_key, settings.clob_api_base)
         if settings.mode == "live"
@@ -55,7 +56,7 @@ async def _scheduler(settings: Settings):  # pragma: no cover - long-running loo
                 )
                 elapsed = 0.0
             await run_once(
-                db, data_api=data, gamma_api=gamma, settings=settings,
+                db, data_api=data, gamma_api=clob, settings=settings,
                 placer=placer, get_book=get_book, send=send,
                 make_nonce=lambda: secrets.token_urlsafe(16), now=now,
             )

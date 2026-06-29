@@ -1,20 +1,15 @@
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 import httpx
-
-
-@dataclass(frozen=True)
-class LeaderboardEntry:
-    address: str
-    pnl: float
 
 
 @dataclass(frozen=True)
 class Trade:
     trade_id: str
     address: str
-    market_id: str
-    side: str        # outcome name, e.g. "YES"/"NO"
+    market_id: str   # Polymarket conditionId
+    side: str        # outcome name, e.g. "Yes"/"No"
     action: str      # BUY|SELL|REDEEM|MERGE|SPLIT
     size: float
     price: float | None
@@ -23,16 +18,20 @@ class Trade:
 
 @dataclass(frozen=True)
 class Position:
-    market_id: str
-    side: str
+    market_id: str   # conditionId
+    side: str        # outcome name
     cost_usdc: float       # capital deployed (cost basis)
     realized_pnl: float    # USDC, realized on resolution/exit
     resolved: bool
     resolved_at: str | None
 
 
+def _iso(unix_ts) -> str:
+    return datetime.fromtimestamp(int(unix_ts), tz=timezone.utc).isoformat()
+
+
 class DataAPI:
-    """Read-only client for the Polymarket data API."""
+    """Read-only client for the Polymarket data API (data-api.polymarket.com)."""
 
     def __init__(self, base: str, client: httpx.AsyncClient | None = None):
         self._base = base.rstrip("/")
@@ -41,25 +40,22 @@ class DataAPI:
     async def aclose(self) -> None:
         await self._client.aclose()
 
-    async def leaderboard(self, limit: int = 100) -> list[LeaderboardEntry]:
+    async def activity(
+        self, address: str, since: str | None = None, limit: int = 500
+    ) -> list[Trade]:
         resp = await self._client.get(
-            f"{self._base}/leaderboard", params={"limit": limit}
+            f"{self._base}/activity", params={"user": address, "limit": limit}
         )
         resp.raise_for_status()
-        return [self._parse_entry(row) for row in resp.json()]
-
-    async def activity(self, address: str, since: str | None = None) -> list[Trade]:
-        params: dict = {"user": address}
-        if since is not None:
-            params["since"] = since
-        resp = await self._client.get(f"{self._base}/activity", params=params)
-        resp.raise_for_status()
         trades = [self._parse_trade(row, address) for row in resp.json()]
+        trades = [t for t in trades if t is not None]
+        if since is not None:
+            trades = [t for t in trades if t.ts > since]
         return sorted(trades, key=lambda t: (t.ts, t.trade_id))
 
-    async def positions(self, address: str) -> list["Position"]:
+    async def positions(self, address: str, limit: int = 500) -> list[Position]:
         resp = await self._client.get(
-            f"{self._base}/positions", params={"user": address}
+            f"{self._base}/positions", params={"user": address, "limit": limit}
         )
         resp.raise_for_status()
         return [self._parse_position(row) for row in resp.json()]
@@ -79,32 +75,32 @@ class DataAPI:
         return seen
 
     @staticmethod
-    def _parse_position(row: dict) -> "Position":
-        return Position(
-            market_id=row["market"],
-            side=row["outcome"],
-            cost_usdc=float(row["initialValue"]),
-            realized_pnl=float(row["realizedPnl"]),
-            resolved=bool(row.get("redeemable")) or row.get("resolvedAt") is not None,
-            resolved_at=row.get("resolvedAt"),
-        )
-
-    @staticmethod
-    def _parse_entry(row: dict) -> LeaderboardEntry:
-        return LeaderboardEntry(
-            address=row["proxyWallet"], pnl=float(row["pnl"])
-        )
-
-    @staticmethod
-    def _parse_trade(row: dict, address: str) -> Trade:
+    def _parse_trade(row: dict, address: str) -> Trade | None:
+        # Activity 'type' is TRADE for buys/sells, otherwise the lifecycle action
+        # (REDEEM/MERGE/SPLIT). For TRADE rows, 'side' carries BUY/SELL.
+        atype = row.get("type", "TRADE")
+        action = row["side"] if atype == "TRADE" else atype
+        tx = row.get("transactionHash", "")
+        asset = row.get("asset", "")
         price = row.get("price")
         return Trade(
-            trade_id=str(row["id"]),
-            address=address,
-            market_id=row["market"],
+            trade_id=f"{tx}:{asset}:{action}",
+            address=row.get("proxyWallet", address),
+            market_id=row["conditionId"],
             side=row["outcome"],
-            action=row["side"],
+            action=action,
             size=float(row["size"]),
             price=float(price) if price is not None else None,
-            ts=row["timestamp"],
+            ts=_iso(row["timestamp"]),
+        )
+
+    @staticmethod
+    def _parse_position(row: dict) -> Position:
+        return Position(
+            market_id=row["conditionId"],
+            side=row["outcome"],
+            cost_usdc=float(row.get("initialValue", 0.0)),
+            realized_pnl=float(row.get("realizedPnl", 0.0)),
+            resolved=bool(row.get("redeemable")),
+            resolved_at=row.get("endDate"),
         )

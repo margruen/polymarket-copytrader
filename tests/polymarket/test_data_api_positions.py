@@ -5,19 +5,22 @@ from pmct.polymarket.data_api import DataAPI, Position
 
 
 @respx.mock
-async def test_positions_parses_resolved_and_open():
+async def test_positions_parses_real_shape():
     respx.get("https://data-api.polymarket.com/positions").mock(
         return_value=httpx.Response(
             200,
             json=[
                 {
-                    "market": "m1", "outcome": "YES", "initialValue": "100",
+                    "proxyWallet": "0xAAA", "conditionId": "0xc1",
+                    "outcome": "Yes", "initialValue": "100",
                     "realizedPnl": "40", "redeemable": True,
-                    "resolvedAt": "2026-06-20T00:00:00",
+                    "endDate": "2026-06-20T00:00:00Z",
                 },
                 {
-                    "market": "m2", "outcome": "NO", "initialValue": "50",
-                    "realizedPnl": "0", "redeemable": False, "resolvedAt": None,
+                    "proxyWallet": "0xAAA", "conditionId": "0xc2",
+                    "outcome": "No", "initialValue": "50",
+                    "realizedPnl": "0", "redeemable": False,
+                    "endDate": "2026-12-31T00:00:00Z",
                 },
             ],
         )
@@ -26,11 +29,12 @@ async def test_positions_parses_resolved_and_open():
     positions = await api.positions("0xAAA")
     await api.aclose()
     assert positions == [
-        Position(market_id="m1", side="YES", cost_usdc=100.0,
+        Position(market_id="0xc1", side="Yes", cost_usdc=100.0,
                  realized_pnl=40.0, resolved=True,
-                 resolved_at="2026-06-20T00:00:00"),
-        Position(market_id="m2", side="NO", cost_usdc=50.0,
-                 realized_pnl=0.0, resolved=False, resolved_at=None),
+                 resolved_at="2026-06-20T00:00:00Z"),
+        Position(market_id="0xc2", side="No", cost_usdc=50.0,
+                 realized_pnl=0.0, resolved=False,
+                 resolved_at="2026-12-31T00:00:00Z"),
     ]
 
 

@@ -13,7 +13,7 @@ async def refresh_tracked(
     candidates = await discover_candidates(
         data_api, db,
         large_trade_min_usdc=getattr(settings, "large_trade_min_usdc", 1000.0),
-        limit=100, now=now_iso,
+        now=now_iso,
     )
     return await run_scorer(
         data_api, db, candidates=candidates,
