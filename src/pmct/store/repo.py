@@ -350,3 +350,8 @@ async def list_approved(db: aiosqlite.Connection) -> list[dict]:
         "ORDER BY created_at"
     )
     return [_signal_row_to_dict(r) for r in rows]
+
+
+async def list_accounts(db: aiosqlite.Connection) -> list[str]:
+    rows = await db.execute_fetchall("SELECT address FROM accounts ORDER BY address")
+    return [r[0] for r in rows]

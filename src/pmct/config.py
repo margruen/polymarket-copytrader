@@ -21,9 +21,13 @@ class Settings(BaseSettings):
     max_slippage_bps: int = 200  # 2% slippage bound on IOC fills
 
     # --- screener thresholds ---
-    min_entry_source_usdc: float = 500.0   # ignore tiny source entries
+    # Defaults are tuned PERMISSIVE for the paper-observation phase (surface more
+    # signals to evaluate). Tighten min_entry_source_usdc and scorer_min_resolved
+    # before going live once you've seen which accounts/signals are worth copying.
+    large_trade_min_usdc: float = 1000.0    # discovery: min trade notional to seed a candidate
+    min_entry_source_usdc: float = 250.0    # ignore source entries below this notional
     consensus_n: int = 2                    # >=N tracked accounts => consensus boost
-    scorer_min_resolved: int = 20           # min resolved markets to be rankable
+    scorer_min_resolved: int = 5            # min resolved markets to be rankable
     scorer_min_roi: float = 0.0             # min ROI fraction to be tracked
     scorer_window_days: int = 90            # recency window for secondary PnL
 

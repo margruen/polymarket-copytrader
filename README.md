@@ -48,13 +48,21 @@ aren't public).
 Hard caps + kill-switch apply in live mode; a live-intent CLOB/auth failure refuses
 rather than silently paper-filling.
 
+## API notes
+
+Read clients are **verified against the live Polymarket API**. Polymarket exposes no
+public leaderboard endpoint, so discovery seeds candidates from the global `/trades`
+feed (accounts trading above `LARGE_TRADE_MIN_USDC`); the scorer re-ranks the full
+accumulated account universe on resolved-market performance. Markets are keyed by
+`conditionId`; resolution status and per-outcome token ids both come from CLOB
+`/markets/{conditionId}`.
+
 ## Known follow-ups
 
+- **Live submission body** in `LivePlacer` (requires a funded account to verify against
+  `py-clob-client`).
 - **Reconciliation wiring**: `reconcile_position` (pure) exists; periodic snapshot vs
-  feed-reconstruction needs a current-share-size field on `DataAPI.positions`.
-- **Live submission body** in `LivePlacer` (requires a funded account to verify).
-- Endpoint field names for the Data/Gamma/CLOB APIs are pinned to a sensible shape and
-  flagged in code; verify against current Polymarket docs before live use.
+  feed-reconstruction can use the `size` field now confirmed on `/positions`.
 
 ## Tests
 
