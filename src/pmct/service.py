@@ -1,0 +1,24 @@
+import aiosqlite
+
+from pmct.watcher import run_watcher
+from pmct.dispatch import dispatch_pending
+from pmct.pump import pump_approved
+from pmct.lifecycle import run_lifecycle
+from pmct.store import repo
+
+
+async def run_once(
+    db: aiosqlite.Connection, *, data_api, gamma_api, settings, placer,
+    get_book, send, make_nonce, now: str,
+) -> None:
+    """One orchestration tick: watch -> notify -> execute approved -> lifecycle."""
+    tracked = await repo.get_tracked(db)
+    await run_watcher(
+        data_api, gamma_api, db, tracked=tracked,
+        min_entry_usdc=settings.min_entry_source_usdc, now=now,
+    )
+    await dispatch_pending(db, send=send, make_nonce=make_nonce, now=now)
+    await pump_approved(
+        db, settings=settings, placer=placer, get_book=get_book, now=now
+    )
+    await run_lifecycle(db, gamma_api, mode=settings.mode, now=now)
