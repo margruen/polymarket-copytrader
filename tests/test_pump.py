@@ -47,12 +47,8 @@ async def test_pump_executes_all_approved(tmp_path):
 
 
 class FakeData:
-    async def leaderboard(self, limit=100):
-        from pmct.polymarket.data_api import LeaderboardEntry
-        return [LeaderboardEntry(address="0xGOOD", pnl=1.0)]
-
     async def large_trades(self, min_usdc, limit=500):
-        return []
+        return ["0xGOOD"]
 
     async def positions(self, address):
         return [Position(market_id=f"g{i}", side="YES", cost_usdc=100,

@@ -4,26 +4,19 @@ from pmct.store import repo
 
 
 async def discover_candidates(
-    data_api, db: aiosqlite.Connection, *, large_trade_min_usdc: float,
-    limit: int, now: str,
+    data_api, db: aiosqlite.Connection, *, large_trade_min_usdc: float, now: str,
 ) -> list[str]:
-    """Seed candidates from leaderboard then large-trade activity.
+    """Seed candidate accounts from large-trade activity.
 
-    Leaderboard is processed first, so an address appearing in both keeps
-    source='leaderboard' (upsert_account is first-write-wins).
+    Polymarket exposes no public leaderboard endpoint, so candidates are sourced
+    from the global trades feed: any account placing a trade above the notional
+    threshold becomes a candidate. The scorer then re-ranks on resolved-market
+    performance (see scoring.py).
     """
     candidates: list[str] = []
-
-    lb = await data_api.leaderboard(limit=limit)
-    for entry in lb:
-        await repo.upsert_account(db, entry.address, "leaderboard", now)
-        if entry.address not in candidates:
-            candidates.append(entry.address)
-
-    large = await data_api.large_trades(min_usdc=large_trade_min_usdc)
-    for addr in large:
+    addrs = await data_api.large_trades(min_usdc=large_trade_min_usdc)
+    for addr in addrs:
         await repo.upsert_account(db, addr, "large_trade", now)
         if addr not in candidates:
             candidates.append(addr)
-
     return candidates

@@ -1,44 +1,26 @@
 import httpx
 import respx
 
-from pmct.polymarket.data_api import DataAPI, Trade, LeaderboardEntry
+from pmct.polymarket.data_api import DataAPI, Trade
 
 
 @respx.mock
-async def test_leaderboard_parses_entries():
-    respx.get("https://data-api.polymarket.com/leaderboard").mock(
-        return_value=httpx.Response(
-            200,
-            json=[
-                {"proxyWallet": "0xAAA", "pnl": "1234.5"},
-                {"proxyWallet": "0xBBB", "pnl": "678.0"},
-            ],
-        )
-    )
-    api = DataAPI(base="https://data-api.polymarket.com")
-    entries = await api.leaderboard(limit=2)
-    await api.aclose()
-    assert entries == [
-        LeaderboardEntry(address="0xAAA", pnl=1234.5),
-        LeaderboardEntry(address="0xBBB", pnl=678.0),
-    ]
-
-
-@respx.mock
-async def test_activity_parses_trades_in_ascending_ts():
+async def test_activity_parses_real_shape_ascending():
     respx.get("https://data-api.polymarket.com/activity").mock(
         return_value=httpx.Response(
             200,
             json=[
                 {
-                    "id": "t2", "market": "m1", "outcome": "YES",
-                    "side": "SELL", "size": "10", "price": "0.6",
-                    "timestamp": "2026-06-30T01:00:00",
+                    "proxyWallet": "0xAAA", "timestamp": 1782768300,
+                    "conditionId": "0xcond", "type": "TRADE", "size": 10,
+                    "price": 0.6, "asset": "tok1", "side": "SELL",
+                    "outcome": "Yes", "transactionHash": "0xhashB",
                 },
                 {
-                    "id": "t1", "market": "m1", "outcome": "YES",
-                    "side": "BUY", "size": "20", "price": "0.5",
-                    "timestamp": "2026-06-30T00:00:00",
+                    "proxyWallet": "0xAAA", "timestamp": 1782768200,
+                    "conditionId": "0xcond", "type": "TRADE", "size": 20,
+                    "price": 0.5, "asset": "tok1", "side": "BUY",
+                    "outcome": "Yes", "transactionHash": "0xhashA",
                 },
             ],
         )
@@ -46,8 +28,53 @@ async def test_activity_parses_trades_in_ascending_ts():
     api = DataAPI(base="https://data-api.polymarket.com")
     trades = await api.activity("0xAAA")
     await api.aclose()
-    assert [t.trade_id for t in trades] == ["t1", "t2"]  # sorted ascending
+    # sorted ascending by ts -> BUY (earlier) first
+    assert [t.action for t in trades] == ["BUY", "SELL"]
     assert trades[0] == Trade(
-        trade_id="t1", address="0xAAA", market_id="m1", side="YES",
-        action="BUY", size=20.0, price=0.5, ts="2026-06-30T00:00:00",
+        trade_id="0xhashA:tok1:BUY", address="0xAAA", market_id="0xcond",
+        side="Yes", action="BUY", size=20.0, price=0.5,
+        ts="2026-06-29T21:23:20+00:00",
     )
+
+
+@respx.mock
+async def test_activity_redeem_uses_type_as_action():
+    respx.get("https://data-api.polymarket.com/activity").mock(
+        return_value=httpx.Response(
+            200,
+            json=[{
+                "proxyWallet": "0xAAA", "timestamp": 1782768200,
+                "conditionId": "0xcond", "type": "REDEEM", "size": 100,
+                "price": 1.0, "asset": "tok1", "side": "", "outcome": "Yes",
+                "transactionHash": "0xhashR",
+            }],
+        )
+    )
+    api = DataAPI(base="https://data-api.polymarket.com")
+    trades = await api.activity("0xAAA")
+    await api.aclose()
+    assert trades[0].action == "REDEEM"
+
+
+@respx.mock
+async def test_activity_since_filters_client_side():
+    respx.get("https://data-api.polymarket.com/activity").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {"proxyWallet": "0xAAA", "timestamp": 1782768200,
+                 "conditionId": "c", "type": "TRADE", "size": 1, "price": 0.5,
+                 "asset": "t", "side": "BUY", "outcome": "Yes",
+                 "transactionHash": "0xold"},
+                {"proxyWallet": "0xAAA", "timestamp": 1782768400,
+                 "conditionId": "c", "type": "TRADE", "size": 1, "price": 0.5,
+                 "asset": "t", "side": "BUY", "outcome": "Yes",
+                 "transactionHash": "0xnew"},
+            ],
+        )
+    )
+    api = DataAPI(base="https://data-api.polymarket.com")
+    cutoff = "2026-06-29T21:24:00+00:00"  # 1782768240
+    trades = await api.activity("0xAAA", since=cutoff)
+    await api.aclose()
+    assert [t.trade_id for t in trades] == ["0xnew:t:BUY"]
