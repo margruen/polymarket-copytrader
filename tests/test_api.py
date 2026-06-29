@@ -54,3 +54,25 @@ def test_reject(tmp_path):
     client = TestClient(create_app(db_path))
     r = client.post("/signals/sig_1/reject", params={"nonce": "N1"})
     assert r.json()["result"] == "rejected"
+
+
+def test_dashboard_lists_pending_signal(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    import asyncio
+    asyncio.run(_seed(db_path))
+    client = TestClient(create_app(db_path))
+    html = client.get("/").text
+    assert "sig_1" in html
+    assert "ENTRY" in html
+
+
+def test_kill_switch_toggle(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    import asyncio
+    asyncio.run(init_db(db_path))
+    client = TestClient(create_app(db_path))
+    assert client.get("/control/status").json()["halted"] is False
+    client.post("/control/halt")
+    assert client.get("/control/status").json()["halted"] is True
+    client.post("/control/resume")
+    assert client.get("/control/status").json()["halted"] is False
