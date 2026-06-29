@@ -46,3 +46,15 @@ class ClobAPI:
             if tok.get("outcome") == side:
                 return tok["token_id"]
         raise KeyError(f"no token for outcome {side!r} in {condition_id}")
+
+    async def prices_history(
+        self, token_id: str, *, start_ts: int, end_ts: int, fidelity: int = 1
+    ) -> list[tuple[int, float]]:
+        resp = await self._client.get(
+            f"{self._base}/prices-history",
+            params={"market": token_id, "startTs": start_ts,
+                    "endTs": end_ts, "fidelity": fidelity},
+        )
+        resp.raise_for_status()
+        return [(int(pt["t"]), float(pt["p"]))
+                for pt in resp.json().get("history", [])]
