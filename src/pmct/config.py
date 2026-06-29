@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     ntfy_base: str = "https://ntfy.sh"
     ntfy_topic: str = ""
     ntfy_token: str = ""
+    public_base_url: str = ""   # externally-reachable base (e.g. Tailscale) for callbacks
 
     # --- live key (never logged; only read when mode == live) ---
     private_key: str = ""
