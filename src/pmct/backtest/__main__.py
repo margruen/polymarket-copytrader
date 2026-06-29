@@ -12,11 +12,7 @@ CACHE_DB = "backtest.db"
 
 async def seed_candidates(data_api, *, min_usdc: float) -> list[str]:
     addrs = await data_api.large_trades(min_usdc=min_usdc)
-    out: list[str] = []
-    for a in addrs:
-        if a not in out:
-            out.append(a)
-    return out
+    return list(dict.fromkeys(addrs))   # de-dupe, preserve first-seen order
 
 
 async def _main():  # pragma: no cover - network entrypoint

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 import aiosqlite
 
@@ -25,7 +25,10 @@ async def fetch_account(data_api, db: aiosqlite.Connection, address: str) -> int
 
 
 def _epoch(iso_ts: str) -> int:
-    return int(datetime.fromisoformat(iso_ts).timestamp())
+    dt = datetime.fromisoformat(iso_ts)
+    if dt.tzinfo is None:          # assume UTC for naive strings (not local time)
+        dt = dt.replace(tzinfo=timezone.utc)
+    return int(dt.timestamp())
 
 
 async def fetch_all(
@@ -34,8 +37,12 @@ async def fetch_all(
 ) -> None:
     """Full fetch: each candidate's activity, then per-market resolution +
     per-token price series spanning that token's trades."""
+    # Commit after each account so the cursor survives a later crash — the whole
+    # point of resumability. The bulk activity work is durable before the
+    # per-market API phase begins.
     for address in candidates:
         await fetch_account(data_api, db, address)
+        await db.commit()
 
     # distinct (market_id, side) and their trade-time spans, from the cache
     rows = await db.execute_fetchall(
@@ -57,3 +64,4 @@ async def fetch_all(
             fidelity=1,
         )
         await store.insert_price_points(db, token_id, series)
+        await db.commit()   # checkpoint each market's resolution + series

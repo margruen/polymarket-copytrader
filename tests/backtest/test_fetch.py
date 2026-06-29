@@ -61,3 +61,34 @@ async def test_fetch_all_populates_resolutions_and_series(tmp_path):
             "SELECT DISTINCT token_id FROM bt_price_series")
     assert res == [("m1", "Yes")]
     assert series == [("tok-m1-Yes",)]
+
+
+class CountingGamma:
+    def __init__(self):
+        self.calls = 0
+
+    async def resolution(self, condition_id):
+        self.calls += 1
+        return Resolution(condition_id, True, "Yes", 1.0, "2026-06-29T00:00:00Z")
+
+
+class TwoAccountData:
+    async def activity(self, address, since=None, limit=500):
+        # both accounts trade the SAME market m1
+        return [Trade(trade_id=f"{address}-t1", address=address, market_id="m1",
+                      side="Yes", action="BUY", size=10, price=0.5,
+                      ts="2026-06-30T00:00:01+00:00")]
+
+
+async def test_fetch_all_resolves_shared_market_once(tmp_path):
+    db = str(tmp_path / "bt.db")
+    await init_cache(db)
+    gamma = CountingGamma()
+    async with connect(db) as c:
+        await bt_fetch.fetch_all(TwoAccountData(), gamma, FakeClob(), c,
+                                 candidates=["0xA", "0xB"])
+        await c.commit()
+        n = (await c.execute_fetchall(
+            "SELECT COUNT(*) FROM bt_resolutions"))[0][0]
+    assert gamma.calls == 1   # shared market m1 resolved once across accounts
+    assert n == 1

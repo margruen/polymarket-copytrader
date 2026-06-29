@@ -53,7 +53,9 @@ class GammaAPI:
             outcomes = json.loads(row.get("outcomes", "[]"))
             prices = json.loads(row.get("outcomePrices", "[]"))
             for name, price in zip(outcomes, prices):
-                if float(price) >= 0.5:   # resolved markets settle to 1/0
+                # resolved markets settle to 1/0; require ~1 so an "Invalid"
+                # market (e.g. 0.5/0.5) yields no winner rather than a false Yes.
+                if float(price) >= 0.99:
                     winner = name
                     break
         vol = row.get("volumeNum")
