@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import json
 
 import httpx
 
@@ -8,6 +9,15 @@ class Market:
     market_id: str
     question: str
     resolved: bool
+
+
+@dataclass(frozen=True)
+class Resolution:
+    market_id: str
+    resolved: bool
+    winning_outcome: str | None
+    volume: float | None
+    end_date: str | None
 
 
 class GammaAPI:
@@ -27,6 +37,31 @@ class GammaAPI:
 
     async def is_resolved(self, market_id: str) -> bool:
         return (await self.market(market_id)).resolved
+
+    async def resolution(self, condition_id: str) -> "Resolution":
+        resp = await self._client.get(
+            f"{self._base}/markets", params={"condition_ids": condition_id}
+        )
+        resp.raise_for_status()
+        rows = resp.json()
+        if not rows:
+            return Resolution(condition_id, False, None, None, None)
+        row = rows[0]
+        closed = bool(row.get("closed"))
+        winner = None
+        if closed:
+            outcomes = json.loads(row.get("outcomes", "[]"))
+            prices = json.loads(row.get("outcomePrices", "[]"))
+            for name, price in zip(outcomes, prices):
+                if float(price) >= 0.5:   # resolved markets settle to 1/0
+                    winner = name
+                    break
+        vol = row.get("volumeNum")
+        return Resolution(
+            market_id=condition_id, resolved=closed, winning_outcome=winner,
+            volume=float(vol) if vol is not None else None,
+            end_date=row.get("endDate"),
+        )
 
     @staticmethod
     def _parse(row: dict) -> Market:
