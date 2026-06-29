@@ -1,0 +1,78 @@
+from fastapi.testclient import TestClient
+
+from pmct.store.db import init_db, connect
+from pmct.store import repo
+from pmct.api import create_app
+
+
+async def _seed(db_path, signal_id="sig_1", nonce="N1"):
+    await init_db(db_path)
+    async with connect(db_path) as db:
+        await repo.insert_signal(
+            db, signal_id=signal_id, type="ENTRY", source_address="0xSRC",
+            market_id="m1", side="YES", source_trade_id=signal_id + "_t",
+            source_size=100, price=0.5, consensus_n=1,
+            created_at="2026-06-30T00:00:00")
+        await repo.set_nonce(db, signal_id, nonce)
+        await db.commit()
+
+
+def test_healthz(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    import asyncio
+    asyncio.run(init_db(db_path))
+    client = TestClient(create_app(db_path))
+    assert client.get("/healthz").json() == {"status": "ok"}
+
+
+def test_approve_with_good_nonce(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    import asyncio
+    asyncio.run(_seed(db_path))
+    client = TestClient(create_app(db_path))
+    r = client.post("/signals/sig_1/approve", params={"nonce": "N1", "size": 25})
+    assert r.status_code == 200
+    assert r.json()["result"] == "approved"
+    # double-approve is idempotent
+    r2 = client.post("/signals/sig_1/approve", params={"nonce": "N1"})
+    assert r2.json()["result"] == "already_handled"
+
+
+def test_approve_bad_nonce_is_403(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    import asyncio
+    asyncio.run(_seed(db_path))
+    client = TestClient(create_app(db_path))
+    r = client.post("/signals/sig_1/approve", params={"nonce": "WRONG"})
+    assert r.status_code == 403
+
+
+def test_reject(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    import asyncio
+    asyncio.run(_seed(db_path))
+    client = TestClient(create_app(db_path))
+    r = client.post("/signals/sig_1/reject", params={"nonce": "N1"})
+    assert r.json()["result"] == "rejected"
+
+
+def test_dashboard_lists_pending_signal(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    import asyncio
+    asyncio.run(_seed(db_path))
+    client = TestClient(create_app(db_path))
+    html = client.get("/").text
+    assert "sig_1" in html
+    assert "ENTRY" in html
+
+
+def test_kill_switch_toggle(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    import asyncio
+    asyncio.run(init_db(db_path))
+    client = TestClient(create_app(db_path))
+    assert client.get("/control/status").json()["halted"] is False
+    client.post("/control/halt")
+    assert client.get("/control/status").json()["halted"] is True
+    client.post("/control/resume")
+    assert client.get("/control/status").json()["halted"] is False

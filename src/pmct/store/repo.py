@@ -135,3 +135,91 @@ async def count_entry_sources(
         (market_id, side),
     )
     return rows[0][0]
+
+
+_SIGNAL_COLUMNS = (
+    "id, type, source_address, market_id, side, source_trade_id, source_size, "
+    "price, consensus_n, proposed_shares, proposed_size_usdc, nonce, status, "
+    "created_at"
+)
+
+
+def _signal_row_to_dict(row) -> dict:
+    keys = [c.strip() for c in _SIGNAL_COLUMNS.split(",")]
+    return dict(zip(keys, row))
+
+
+async def set_nonce(db: aiosqlite.Connection, signal_id: str, nonce: str) -> None:
+    await db.execute(
+        "UPDATE signals SET nonce = ? WHERE id = ?", (nonce, signal_id)
+    )
+
+
+async def get_signal(db: aiosqlite.Connection, signal_id: str) -> dict | None:
+    rows = await db.execute_fetchall(
+        f"SELECT {_SIGNAL_COLUMNS} FROM signals WHERE id = ?", (signal_id,)
+    )
+    return _signal_row_to_dict(rows[0]) if rows else None
+
+
+async def list_pending(db: aiosqlite.Connection) -> list[dict]:
+    rows = await db.execute_fetchall(
+        f"SELECT {_SIGNAL_COLUMNS} FROM signals WHERE status = 'pending' "
+        "ORDER BY created_at"
+    )
+    return [_signal_row_to_dict(r) for r in rows]
+
+
+async def approve_signal(
+    db: aiosqlite.Connection, signal_id: str, nonce: str,
+    override_usdc: float | None = None,
+) -> str:
+    """Atomic approve. Returns approved|already_handled|bad_nonce|not_found."""
+    rows = await db.execute_fetchall(
+        "SELECT status, nonce FROM signals WHERE id = ?", (signal_id,)
+    )
+    if not rows:
+        return "not_found"
+    if rows[0][1] != nonce:
+        return "bad_nonce"
+    cur = await db.execute(
+        "UPDATE signals SET status = 'approved', "
+        "proposed_size_usdc = COALESCE(?, proposed_size_usdc) "
+        "WHERE id = ? AND status = 'pending'",
+        (override_usdc, signal_id),
+    )
+    return "approved" if cur.rowcount == 1 else "already_handled"
+
+
+async def reject_signal(
+    db: aiosqlite.Connection, signal_id: str, nonce: str
+) -> str:
+    """Atomic reject. Returns rejected|already_handled|bad_nonce|not_found."""
+    rows = await db.execute_fetchall(
+        "SELECT status, nonce FROM signals WHERE id = ?", (signal_id,)
+    )
+    if not rows:
+        return "not_found"
+    if rows[0][1] != nonce:
+        return "bad_nonce"
+    cur = await db.execute(
+        "UPDATE signals SET status = 'rejected' "
+        "WHERE id = ? AND status = 'pending'",
+        (signal_id,),
+    )
+    return "rejected" if cur.rowcount == 1 else "already_handled"
+
+
+async def get_halted(db: aiosqlite.Connection) -> bool:
+    rows = await db.execute_fetchall(
+        "SELECT value FROM app_state WHERE key = 'halted'"
+    )
+    return bool(rows) and rows[0][0] == "1"
+
+
+async def set_halted(db: aiosqlite.Connection, halted: bool) -> None:
+    await db.execute(
+        "INSERT INTO app_state (key, value) VALUES ('halted', ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        ("1" if halted else "0",),
+    )

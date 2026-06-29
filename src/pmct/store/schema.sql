@@ -92,3 +92,8 @@ CREATE TABLE IF NOT EXISTS executions (
     result     TEXT NOT NULL,           -- filled|partial|failed|halted
     ts         TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS app_state (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
