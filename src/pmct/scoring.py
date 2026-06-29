@@ -1,7 +1,19 @@
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from pmct.polymarket.data_api import Position
+
+
+def _aware(dt: datetime) -> datetime:
+    """Coerce a datetime to tz-aware UTC (assume UTC if naive)."""
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+def _parse_resolved_at(value: str) -> datetime | None:
+    try:
+        return _aware(datetime.fromisoformat(value.replace("Z", "+00:00")))
+    except (ValueError, AttributeError):
+        return None
 
 
 @dataclass
@@ -25,13 +37,14 @@ def score_account(
     wins = sum(1 for p in resolved if p.realized_pnl > 0)
     total_pnl = sum(p.realized_pnl for p in resolved)
     total_cost = sum(p.cost_usdc for p in resolved)
-    cutoff = now - timedelta(days=window_days)
-    recency = sum(
-        p.realized_pnl
-        for p in resolved
-        if p.resolved_at is not None
-        and datetime.fromisoformat(p.resolved_at) >= cutoff
-    )
+    cutoff = _aware(now) - timedelta(days=window_days)
+    recency = 0.0
+    for p in resolved:
+        if p.resolved_at is None:
+            continue
+        parsed = _parse_resolved_at(p.resolved_at)
+        if parsed is not None and parsed >= cutoff:
+            recency += p.realized_pnl
     return AccountScore(
         address=address,
         resolved_win_rate=wins / n,

@@ -80,6 +80,32 @@ async def test_watcher_emits_exit_for_held_copy(tmp_path):
     assert rows == [("sig_02", "EXIT_HELD")]
 
 
+class Boom404Gamma:
+    async def is_resolved(self, market_id):
+        import httpx
+        raise httpx.HTTPStatusError(
+            "404", request=httpx.Request("GET", "http://x"),
+            response=httpx.Response(404),
+        )
+
+
+async def test_watcher_skips_trade_when_market_lookup_fails(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    await init_db(db_path)
+    data = FakeData({"0xSRC": [_t("01", "BUY", 2000)]})
+    async with connect(db_path) as db:
+        # must not raise despite the 404 on resolution lookup
+        await run_watcher(data, Boom404Gamma(), db, tracked=["0xSRC"],
+                          min_entry_usdc=500.0, now="2026-06-30T01:00:00")
+        await db.commit()
+        signals = await db.execute_fetchall("SELECT id FROM signals")
+        seen = await db.execute_fetchall("SELECT trade_id FROM seen_trades")
+        cursor = await repo.get_cursor(db, "0xSRC")
+    assert signals == []                         # no signal emitted
+    assert seen == [("01",)]                     # trade still recorded
+    assert cursor == ("01", "2026-06-30T00:00:01")  # cursor advanced
+
+
 async def test_watcher_is_idempotent_on_replay(tmp_path):
     db_path = str(tmp_path / "t.db")
     await init_db(db_path)

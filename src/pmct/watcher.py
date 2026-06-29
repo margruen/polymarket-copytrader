@@ -1,7 +1,13 @@
 import aiosqlite
+import httpx
 
 from pmct.classify import ClassifyContext, classify_trade
 from pmct.store import repo
+
+# Per-trade failures we tolerate by skipping the signal (market not in CLOB,
+# transient API error). The trade is still recorded and the cursor still advances
+# so the cycle never crashes and never reprocesses the bad trade forever.
+_SKIPPABLE = (httpx.HTTPStatusError, httpx.RequestError, KeyError)
 
 
 async def run_watcher(
@@ -9,6 +15,15 @@ async def run_watcher(
     min_entry_usdc: float, now: str,
 ) -> None:
     """One watch cycle over all tracked accounts. Emits deduped signals."""
+    # Trades cluster into a few markets; cache resolution lookups for this cycle
+    # so we hit the CLOB once per market, not once per trade.
+    resolution_cache: dict[str, bool] = {}
+
+    async def _resolved(market_id: str) -> bool:
+        if market_id not in resolution_cache:
+            resolution_cache[market_id] = await gamma_api.is_resolved(market_id)
+        return resolution_cache[market_id]
+
     for address in tracked:
         _last_id, last_ts = await repo.get_cursor(db, address)
         trades = await data_api.activity(address, since=last_ts)
@@ -20,27 +35,32 @@ async def run_watcher(
             )
             await repo.record_trade(db, trade)
 
-            resolved = await gamma_api.is_resolved(trade.market_id)
-            copy = await repo.get_copy(db, trade.market_id, trade.side)
-            ctx = ClassifyContext(
-                source_prior_size=prior,
-                we_hold=copy is not None,
-                held_source=copy["source_address"] if copy else None,
-                market_resolved=resolved,
-                min_entry_usdc=min_entry_usdc,
-            )
-            signal_type = classify_trade(trade, ctx)
-            if signal_type is not None:
-                consensus = 0
-                if signal_type == "ENTRY":
-                    consensus = await repo.count_entry_sources(
-                        db, trade.market_id, trade.side
-                    ) + 1
-                await repo.insert_signal(
-                    db, signal_id=f"sig_{trade.trade_id}", type=signal_type,
-                    source_address=trade.address, market_id=trade.market_id,
-                    side=trade.side, source_trade_id=trade.trade_id,
-                    source_size=trade.size, price=trade.price,
-                    consensus_n=consensus, created_at=now,
+            try:
+                resolved = await _resolved(trade.market_id)
+                copy = await repo.get_copy(db, trade.market_id, trade.side)
+                ctx = ClassifyContext(
+                    source_prior_size=prior,
+                    we_hold=copy is not None,
+                    held_source=copy["source_address"] if copy else None,
+                    market_resolved=resolved,
+                    min_entry_usdc=min_entry_usdc,
                 )
+                signal_type = classify_trade(trade, ctx)
+                if signal_type is not None:
+                    consensus = 0
+                    if signal_type == "ENTRY":
+                        consensus = await repo.count_entry_sources(
+                            db, trade.market_id, trade.side
+                        ) + 1
+                    await repo.insert_signal(
+                        db, signal_id=f"sig_{trade.trade_id}", type=signal_type,
+                        source_address=trade.address, market_id=trade.market_id,
+                        side=trade.side, source_trade_id=trade.trade_id,
+                        source_size=trade.size, price=trade.price,
+                        consensus_n=consensus, created_at=now,
+                    )
+            except _SKIPPABLE:
+                # market unresolvable / transient API error: skip emitting, but
+                # still advance the cursor below so we don't crash or re-loop.
+                pass
             await repo.set_cursor(db, address, trade.trade_id, trade.ts)

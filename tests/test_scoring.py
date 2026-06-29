@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 from pmct.polymarket.data_api import Position
 from pmct.scoring import AccountScore, score_account, rank_and_select
@@ -43,6 +43,20 @@ def test_score_account_handles_no_resolved():
     assert s.resolved_win_rate == 0.0
     assert s.roi == 0.0
     assert s.recency_pnl == 0.0
+
+
+def test_score_account_handles_tz_aware_resolved_at_with_aware_now():
+    # live data: endDate has a 'Z' suffix (tz-aware); now is tz-aware UTC
+    now = datetime(2026, 6, 30, tzinfo=timezone.utc)
+    positions = [
+        Position(market_id="m1", side="Yes", cost_usdc=100, realized_pnl=50,
+                 resolved=True, resolved_at="2026-06-25T00:00:00Z"),
+        Position(market_id="m2", side="Yes", cost_usdc=100, realized_pnl=10,
+                 resolved=True, resolved_at=None),  # unparseable/missing -> skipped
+    ]
+    s = score_account("0xAAA", positions, window_days=90, now=now)
+    assert s.n_resolved == 2
+    assert s.recency_pnl == 50   # only the parseable in-window one counts
 
 
 def test_rank_and_select_filters_and_orders():
