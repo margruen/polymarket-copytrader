@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     # signals to evaluate). Tighten min_entry_source_usdc and scorer_min_resolved
     # before going live once you've seen which accounts/signals are worth copying.
     large_trade_min_usdc: float = 1000.0    # discovery: min trade notional to seed a candidate
+    large_trade_pages: int = 1              # discovery: pages of /trades to scan (wider pool)
+    exclude_categories: str = "sports"      # comma-separated market tags to skip (e.g. sports)
     min_entry_source_usdc: float = 250.0    # ignore source entries below this notional
     consensus_n: int = 2                    # >=N tracked accounts => consensus boost
     scorer_min_resolved: int = 5            # min resolved markets to be rankable

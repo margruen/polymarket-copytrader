@@ -63,18 +63,29 @@ class DataAPI:
         resp.raise_for_status()
         return [self._parse_position(row) for row in resp.json()]
 
-    async def large_trades(self, min_usdc: float, limit: int = 500) -> list[str]:
-        resp = await self._client.get(
-            f"{self._base}/trades", params={"limit": limit}
-        )
-        resp.raise_for_status()
+    async def large_trades(
+        self, min_usdc: float, limit: int = 500, pages: int = 1
+    ) -> list[str]:
+        """Unique accounts placing trades >= min_usdc notional, across `pages`
+        of the global trades feed (offset-paginated for a wider candidate pool)."""
         seen: list[str] = []
-        for row in resp.json():
-            notional = float(row["size"]) * float(row["price"])
-            if notional >= min_usdc:
-                addr = row["proxyWallet"]
-                if addr not in seen:
-                    seen.append(addr)
+        for page in range(pages):
+            resp = await self._client.get(
+                f"{self._base}/trades",
+                params={"limit": limit, "offset": page * limit},
+            )
+            resp.raise_for_status()
+            rows = resp.json()
+            if not rows:
+                break
+            for row in rows:
+                notional = float(row["size"]) * float(row["price"])
+                if notional >= min_usdc:
+                    addr = row["proxyWallet"]
+                    if addr not in seen:
+                        seen.append(addr)
+            if len(rows) < limit:
+                break
         return seen
 
     @staticmethod

@@ -13,6 +13,7 @@ from pmct.placer import PaperPlacer, LivePlacer
 from pmct.polymarket.clob import ClobAPI
 from pmct.polymarket.data_api import DataAPI
 from pmct.polymarket.gamma_api import GammaAPI
+from pmct.category import parse_categories
 from pmct.refresh import refresh_tracked
 from pmct.service import run_once
 from pmct.store.db import connect, init_db
@@ -62,6 +63,8 @@ async def _scheduler(settings: Settings):  # pragma: no cover - long-running loo
                 db, data_api=data, gamma_api=clob, settle_resolver=gamma,
                 settings=settings, placer=placer, get_book=get_book, send=send,
                 make_nonce=lambda: secrets.token_urlsafe(16), now=now,
+                tags_api=clob,
+                exclude_categories=parse_categories(settings.exclude_categories),
             )
             await db.commit()
         await asyncio.sleep(WATCH_INTERVAL_S)

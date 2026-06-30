@@ -47,7 +47,7 @@ async def test_pump_executes_all_approved(tmp_path):
 
 
 class FakeData:
-    async def large_trades(self, min_usdc, limit=500):
+    async def large_trades(self, min_usdc, limit=500, pages=1):
         return ["0xGOOD"]
 
     async def positions(self, address):

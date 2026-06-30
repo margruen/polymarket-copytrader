@@ -120,3 +120,40 @@ async def test_watcher_is_idempotent_on_replay(tmp_path):
         await db.commit()
         rows = await db.execute_fetchall("SELECT id FROM signals")
     assert rows == [("sig_01",)]  # exactly one, not duplicated
+
+
+class TagsApi:
+    def __init__(self, by_market):
+        self._by = by_market
+
+    async def tags(self, market_id):
+        return self._by.get(market_id, [])
+
+
+async def test_watcher_skips_excluded_category(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    await init_db(db_path)
+    data = FakeData({"0xSRC": [_t("01", "BUY", 2000, market="mSport")]})
+    tags = TagsApi({"mSport": ["Sports", "MLB"]})
+    async with connect(db_path) as db:
+        await run_watcher(data, FakeGamma(), db, tracked=["0xSRC"],
+                          min_entry_usdc=500.0, now="2026-06-30T01:00:00",
+                          tags_api=tags, exclude_categories=frozenset({"sports"}))
+        await db.commit()
+        rows = await db.execute_fetchall("SELECT id FROM signals")
+    assert rows == []   # sports market -> no signal
+
+
+async def test_watcher_keeps_non_excluded_category(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    from pmct.store.db import init_db
+    await init_db(db_path)
+    data = FakeData({"0xSRC": [_t("01", "BUY", 2000, market="mPol")]})
+    tags = TagsApi({"mPol": ["Politics", "Geopolitics"]})
+    async with connect(db_path) as db:
+        await run_watcher(data, FakeGamma(), db, tracked=["0xSRC"],
+                          min_entry_usdc=500.0, now="2026-06-30T01:00:00",
+                          tags_api=tags, exclude_categories=frozenset({"sports"}))
+        await db.commit()
+        rows = await db.execute_fetchall("SELECT id FROM signals")
+    assert rows == [("sig_01",)]   # politics market -> signal kept

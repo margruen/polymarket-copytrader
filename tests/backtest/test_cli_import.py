@@ -2,7 +2,7 @@ import pmct.backtest.__main__ as m
 
 
 class FakeData:
-    async def large_trades(self, min_usdc, limit=500):
+    async def large_trades(self, min_usdc, limit=500, pages=1):
         return ["0xA", "0xB", "0xA"]
 
 
