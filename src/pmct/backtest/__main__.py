@@ -31,5 +31,28 @@ async def _main():  # pragma: no cover - network entrypoint
     print("fetch complete")
 
 
+async def _run_cli():  # pragma: no cover - reads cache, prints report
+    import json as _json
+    from pmct.backtest.run import run_backtest
+    from pmct.backtest.store import connect
+
+    haircuts = [0.0, 0.01, 0.02, 0.03]
+    lags = [0, 60, 300]
+    async with connect("backtest.db") as db:
+        result = await run_backtest(
+            db, split_dates=["2026-03-01T00:00:00+00:00",
+                             "2026-05-01T00:00:00+00:00"],
+            lags=lags, haircuts=haircuts, top_k=20, default_usdc=50.0,
+            fee_bps=0, max_chase=0.10, min_resolved=5, min_roi=0.0,
+            window_days=3650, token_key=lambda m, s: f"{m}|{s}")
+    print(_json.dumps({str(k): v for k, v in result["cells"].items()}, indent=2))
+    print("per-T top-K:", result["per_t_topk"])
+    print("coverage:", result["coverage"])
+
+
 if __name__ == "__main__":  # pragma: no cover
-    asyncio.run(_main())
+    import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "run":
+        asyncio.run(_run_cli())
+    else:
+        asyncio.run(_main())
