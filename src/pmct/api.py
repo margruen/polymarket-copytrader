@@ -1,5 +1,5 @@
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from pmct.store.db import connect
 from pmct.store import repo
@@ -48,10 +48,24 @@ def create_app(db_path: str) -> FastAPI:
             execs = await db.execute_fetchall(
                 "SELECT mode, action, size_usdc, price, result, ts "
                 "FROM executions ORDER BY ts DESC LIMIT 50")
+        def _actions(s):
+            n = s.get("nonce")
+            if not n:
+                return "<td>(awaiting notify)</td>"
+            sid = s["id"]
+            return (
+                f"<td>"
+                f"<form method='post' action='/ui/signals/{sid}/approve?nonce={n}' "
+                f"style='display:inline'><button>Approve</button></form> "
+                f"<form method='post' action='/ui/signals/{sid}/reject?nonce={n}' "
+                f"style='display:inline'><button>Reject</button></form>"
+                f"</td>"
+            )
+
         rows = "".join(
             f"<tr><td>{s['id']}</td><td>{s['type']}</td><td>{s['side']}</td>"
             f"<td>{s['market_id']}</td><td>${s.get('proposed_size_usdc')}</td>"
-            f"<td>consensus={s['consensus_n']}</td></tr>"
+            f"<td>consensus={s['consensus_n']}</td>{_actions(s)}</tr>"
             for s in pending
         )
         pos_rows = "".join(
@@ -92,6 +106,20 @@ def create_app(db_path: str) -> FastAPI:
             f"<h2>Executions</h2><table border=1>{exec_rows}</table>"
             "</body></html>"
         )
+
+    @app.post("/ui/signals/{signal_id}/approve")
+    async def ui_approve(signal_id: str, nonce: str, size: float | None = None):
+        async with connect(db_path) as db:
+            await repo.approve_signal(db, signal_id, nonce, size)
+            await db.commit()
+        return RedirectResponse("/", status_code=303)
+
+    @app.post("/ui/signals/{signal_id}/reject")
+    async def ui_reject(signal_id: str, nonce: str):
+        async with connect(db_path) as db:
+            await repo.reject_signal(db, signal_id, nonce)
+            await db.commit()
+        return RedirectResponse("/", status_code=303)
 
     @app.get("/control/status")
     async def control_status():
