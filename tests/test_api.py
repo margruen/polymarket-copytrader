@@ -76,3 +76,32 @@ def test_kill_switch_toggle(tmp_path):
     assert client.get("/control/status").json()["halted"] is True
     client.post("/control/resume")
     assert client.get("/control/status").json()["halted"] is False
+
+
+def test_dashboard_shows_tracked_accounts_and_outcomes(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    import asyncio
+    from pmct.store import repo
+
+    async def seed():
+        await init_db(db_path)
+        async with connect(db_path) as db:
+            await repo.replace_tracked(db, ["0xACCT"], "2026-06-01T00:00:00")
+            await repo.save_score(db, address="0xACCT", window="90d",
+                                  resolved_win_rate=0.66, roi=0.3, n_resolved=20,
+                                  recency_pnl=80.0, rank=1,
+                                  scored_at="2026-06-01T00:00:00")
+            await repo.open_copy(db, market_id="mW", side="Yes",
+                                 source_address="0xACCT", copy_ratio=1.0,
+                                 shares=100, size_usdc=50, entry_price=0.5,
+                                 opened_at="2026-06-01T00:00:00")
+            await repo.settle_copy(db, "mW", "Yes", won=True, realized_pnl=50.0)
+            await db.commit()
+
+    asyncio.run(seed())
+    client = TestClient(create_app(db_path))
+    html = client.get("/").text
+    assert "Tracked accounts" in html
+    assert "0xACCT" in html                 # account surfaced with its score
+    assert "Settled copies" in html
+    assert "WON" in html                    # outcome shown

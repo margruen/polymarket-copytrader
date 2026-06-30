@@ -39,9 +39,12 @@ def create_app(db_path: str) -> FastAPI:
         async with connect(db_path) as db:
             pending = await repo.list_pending(db)
             halted = await repo.get_halted(db)
+            accounts = await repo.account_overview(db)
+            settled = await repo.list_settled_copies(db)
             positions = await db.execute_fetchall(
                 "SELECT market_id, side, source_address, shares, size_usdc, "
-                "status FROM copied_positions ORDER BY opened_at DESC")
+                "status FROM copied_positions WHERE status='open' "
+                "ORDER BY opened_at DESC")
             execs = await db.execute_fetchall(
                 "SELECT mode, action, size_usdc, price, result, ts "
                 "FROM executions ORDER BY ts DESC LIMIT 50")
@@ -61,11 +64,31 @@ def create_app(db_path: str) -> FastAPI:
             f"<td>{res}</td><td>{ts}</td></tr>"
             for (mode, act, u, pr, res, ts) in execs
         )
+        acct_rows = "".join(
+            f"<tr><td>{a['address']}</td><td>{a['rank']}</td>"
+            f"<td>{a['resolved_win_rate']}</td><td>{a['roi']}</td>"
+            f"<td>{a['n_resolved']}</td><td>{a['n_open']}</td>"
+            f"<td>{a['n_settled']}</td><td>{a['settled_wins']}</td>"
+            f"<td>${a['realized_pnl']}</td></tr>"
+            for a in accounts
+        )
+        settled_rows = "".join(
+            f"<tr><td>{c['market_id']}</td><td>{c['side']}</td>"
+            f"<td>{c['source_address']}</td>"
+            f"<td>{'WON' if c['won'] else 'lost'}</td>"
+            f"<td>${c['realized_pnl']}</td></tr>"
+            for c in settled
+        )
         banner = "HALTED" if halted else "running"
         return (
             f"<html><body><h1>pmct dashboard ({banner})</h1>"
+            f"<h2>Tracked accounts</h2><table border=1>"
+            f"<tr><th>account</th><th>rank</th><th>win%</th><th>roi</th>"
+            f"<th>n_resolved</th><th>open</th><th>settled</th><th>wins</th>"
+            f"<th>realized$</th></tr>{acct_rows}</table>"
             f"<h2>Pending signals</h2><table border=1>{rows}</table>"
-            f"<h2>Copied positions</h2><table border=1>{pos_rows}</table>"
+            f"<h2>Open copied positions</h2><table border=1>{pos_rows}</table>"
+            f"<h2>Settled copies (outcomes)</h2><table border=1>{settled_rows}</table>"
             f"<h2>Executions</h2><table border=1>{exec_rows}</table>"
             "</body></html>"
         )

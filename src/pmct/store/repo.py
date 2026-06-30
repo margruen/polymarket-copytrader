@@ -278,13 +278,14 @@ async def get_copy_full(
 ) -> dict | None:
     rows = await db.execute_fetchall(
         "SELECT market_id, side, source_address, copy_ratio, shares, size_usdc, "
-        "entry_price, status FROM copied_positions WHERE market_id = ? AND side = ?",
+        "entry_price, status, won, realized_pnl FROM copied_positions "
+        "WHERE market_id = ? AND side = ?",
         (market_id, side),
     )
     if not rows:
         return None
     keys = ["market_id", "side", "source_address", "copy_ratio", "shares",
-            "size_usdc", "entry_price", "status"]
+            "size_usdc", "entry_price", "status", "won", "realized_pnl"]
     return dict(zip(keys, rows[0]))
 
 
@@ -355,3 +356,66 @@ async def list_approved(db: aiosqlite.Connection) -> list[dict]:
 async def list_accounts(db: aiosqlite.Connection) -> list[str]:
     rows = await db.execute_fetchall("SELECT address FROM accounts ORDER BY address")
     return [r[0] for r in rows]
+
+
+async def settle_copy(
+    db: aiosqlite.Connection, market_id: str, side: str, *, won: bool,
+    realized_pnl: float,
+) -> None:
+    """Mark a copy settled at resolution, recording win/loss + realized P&L."""
+    await db.execute(
+        "UPDATE copied_positions SET status='settled', shares=0, won=?, "
+        "realized_pnl=? WHERE market_id=? AND side=?",
+        (1 if won else 0, realized_pnl, market_id, side),
+    )
+
+
+async def list_settled_copies(
+    db: aiosqlite.Connection, limit: int = 50
+) -> list[dict]:
+    rows = await db.execute_fetchall(
+        "SELECT market_id, side, source_address, size_usdc, won, realized_pnl "
+        "FROM copied_positions WHERE status='settled' ORDER BY opened_at DESC "
+        "LIMIT ?", (limit,))
+    keys = ["market_id", "side", "source_address", "size_usdc", "won",
+            "realized_pnl"]
+    return [dict(zip(keys, r)) for r in rows]
+
+
+async def account_overview(db: aiosqlite.Connection) -> list[dict]:
+    """Per active tracked account: latest score + copy counts/outcomes.
+
+    The instrument for setting screener params from observed behaviour —
+    which accounts are tracked, their quality, and how their copies resolve.
+    """
+    out = []
+    for address in await get_tracked(db):
+        srows = await db.execute_fetchall(
+            "SELECT resolved_win_rate, roi, n_resolved, recency_pnl, rank "
+            "FROM account_scores WHERE address=? ORDER BY scored_at DESC LIMIT 1",
+            (address,))
+        score = (dict(zip(
+            ["resolved_win_rate", "roi", "n_resolved", "recency_pnl", "rank"],
+            srows[0])) if srows else {})
+        crows = await db.execute_fetchall(
+            "SELECT status, COUNT(*) FROM copied_positions WHERE source_address=? "
+            "GROUP BY status", (address,))
+        counts = {st: n for st, n in crows}
+        wrows = await db.execute_fetchall(
+            "SELECT COALESCE(SUM(won),0), COALESCE(SUM(realized_pnl),0) "
+            "FROM copied_positions WHERE source_address=? AND status='settled'",
+            (address,))
+        wins, realized = wrows[0]
+        out.append({
+            "address": address,
+            "rank": score.get("rank"),
+            "resolved_win_rate": score.get("resolved_win_rate"),
+            "roi": score.get("roi"),
+            "n_resolved": score.get("n_resolved"),
+            "recency_pnl": score.get("recency_pnl"),
+            "n_open": counts.get("open", 0),
+            "n_settled": counts.get("settled", 0),
+            "settled_wins": wins,
+            "realized_pnl": realized,
+        })
+    return out

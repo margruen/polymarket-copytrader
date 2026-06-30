@@ -8,10 +8,14 @@ from pmct.store import repo
 
 
 async def run_once(
-    db: aiosqlite.Connection, *, data_api, gamma_api, settings, placer,
-    get_book, send, make_nonce, now: str,
+    db: aiosqlite.Connection, *, data_api, gamma_api, settle_resolver, settings,
+    placer, get_book, send, make_nonce, now: str,
 ) -> None:
-    """One orchestration tick: watch -> notify -> execute approved -> lifecycle."""
+    """One orchestration tick: watch -> notify -> execute approved -> lifecycle.
+
+    `gamma_api` resolves market open/closed for the watcher (is_resolved);
+    `settle_resolver` resolves the WINNING outcome for settlement (resolution()).
+    """
     tracked = await repo.get_tracked(db)
     await run_watcher(
         data_api, gamma_api, db, tracked=tracked,
@@ -21,4 +25,4 @@ async def run_once(
     await pump_approved(
         db, settings=settings, placer=placer, get_book=get_book, now=now
     )
-    await run_lifecycle(db, gamma_api, mode=settings.mode, now=now)
+    await run_lifecycle(db, settle_resolver, mode=settings.mode, now=now)

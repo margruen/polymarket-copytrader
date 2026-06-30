@@ -77,6 +77,8 @@ CREATE TABLE IF NOT EXISTS copied_positions (
     entry_price    REAL NOT NULL,
     opened_at      TEXT NOT NULL,
     status         TEXT NOT NULL,       -- open|settled|closed
+    won            INTEGER,             -- 1/0 once settled at resolution (else NULL)
+    realized_pnl   REAL,                -- USDC realized at settlement (else NULL)
     PRIMARY KEY (market_id, side)
 );
 
