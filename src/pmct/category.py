@@ -16,3 +16,21 @@ def category_blocked(tags: list[str], exclude: frozenset[str]) -> bool:
     if not exclude:
         return False
     return any((t or "").lower() in exclude for t in tags)
+
+
+def keep_market(
+    tags: list[str], include: frozenset[str], exclude: frozenset[str]
+) -> bool:
+    """Decide whether to act on a market by its category tags.
+
+    - `include` (allow-list): if set, keep ONLY markets with a matching tag —
+      everything else (sports, weather, novelty) is dropped.
+    - `exclude` (block-list): drop markets with a matching tag.
+    Empty `include` means "allow all except `exclude`".
+    """
+    tl = {(t or "").lower() for t in tags}
+    if include and not (tl & include):
+        return False
+    if exclude and (tl & exclude):
+        return False
+    return True

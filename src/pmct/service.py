@@ -10,7 +10,7 @@ from pmct.store import repo
 async def run_once(
     db: aiosqlite.Connection, *, data_api, gamma_api, settle_resolver, settings,
     placer, get_book, send, make_nonce, now: str, tags_api=None,
-    exclude_categories=frozenset(),
+    include_categories=frozenset(), exclude_categories=frozenset(),
 ) -> None:
     """One orchestration tick: watch -> notify -> execute approved -> lifecycle.
 
@@ -22,7 +22,8 @@ async def run_once(
     await run_watcher(
         data_api, gamma_api, db, tracked=tracked,
         min_entry_usdc=settings.min_entry_source_usdc, now=now,
-        tags_api=tags_api, exclude_categories=exclude_categories,
+        tags_api=tags_api, include_categories=include_categories,
+        exclude_categories=exclude_categories,
     )
     await dispatch_pending(db, send=send, make_nonce=make_nonce, now=now)
     await pump_approved(

@@ -2,7 +2,7 @@ import aiosqlite
 import httpx
 
 from pmct.classify import ClassifyContext, classify_trade
-from pmct.category import category_blocked
+from pmct.category import keep_market
 from pmct.store import repo
 
 # Per-trade failures we tolerate by skipping the signal (market not in CLOB,
@@ -14,13 +14,14 @@ _SKIPPABLE = (httpx.HTTPStatusError, httpx.RequestError, KeyError)
 async def run_watcher(
     data_api, gamma_api, db: aiosqlite.Connection, *, tracked: list[str],
     min_entry_usdc: float, now: str, tags_api=None,
-    exclude_categories=frozenset(),
+    include_categories=frozenset(), exclude_categories=frozenset(),
 ) -> None:
     """One watch cycle over all tracked accounts. Emits deduped signals.
 
-    If `tags_api` is given, markets whose category tags intersect
-    `exclude_categories` (e.g. sports) are skipped — copy edge only exists in
-    analytically-predictable categories like politics.
+    If `tags_api` is given, only markets whose tags pass the category policy are
+    signalled: `include_categories` is an allow-list (keep only these —
+    politics/economy/crypto/etc.), `exclude_categories` a block-list. Copy edge
+    only exists in analytically-predictable categories.
     """
     # Trades cluster into a few markets; cache CLOB lookups for this cycle so we
     # hit the API once per market, not once per trade.
@@ -33,11 +34,12 @@ async def run_watcher(
         return resolution_cache[market_id]
 
     async def _blocked(market_id: str) -> bool:
-        if not tags_api or not exclude_categories:
+        if not tags_api or (not include_categories and not exclude_categories):
             return False
         if market_id not in blocked_cache:
             tags = await tags_api.tags(market_id)
-            blocked_cache[market_id] = category_blocked(tags, exclude_categories)
+            blocked_cache[market_id] = not keep_market(
+                tags, include_categories, exclude_categories)
         return blocked_cache[market_id]
 
     for address in tracked:

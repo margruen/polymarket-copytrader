@@ -64,6 +64,7 @@ async def _scheduler(settings: Settings):  # pragma: no cover - long-running loo
                 settings=settings, placer=placer, get_book=get_book, send=send,
                 make_nonce=lambda: secrets.token_urlsafe(16), now=now,
                 tags_api=clob,
+                include_categories=parse_categories(settings.include_categories),
                 exclude_categories=parse_categories(settings.exclude_categories),
             )
             await db.commit()

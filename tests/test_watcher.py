@@ -157,3 +157,19 @@ async def test_watcher_keeps_non_excluded_category(tmp_path):
         await db.commit()
         rows = await db.execute_fetchall("SELECT id FROM signals")
     assert rows == [("sig_01",)]   # politics market -> signal kept
+
+
+async def test_watcher_allow_list_keeps_only_included(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    await init_db(db_path)
+    data = FakeData({"0xSRC": [_t("01", "BUY", 2000, market="mPol"),
+                               _t("02", "BUY", 2000, market="mWeather")]})
+    tags = TagsApi({"mPol": ["Politics"], "mWeather": ["Weather"]})
+    async with connect(db_path) as db:
+        await run_watcher(data, FakeGamma(), db, tracked=["0xSRC"],
+                          min_entry_usdc=500.0, now="2026-06-30T01:00:00",
+                          tags_api=tags,
+                          include_categories=frozenset({"politics", "economy"}))
+        await db.commit()
+        rows = await db.execute_fetchall("SELECT id FROM signals")
+    assert rows == [("sig_01",)]   # politics kept, weather dropped (not allowed)
