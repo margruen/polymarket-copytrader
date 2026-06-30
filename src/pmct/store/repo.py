@@ -406,6 +406,12 @@ async def account_overview(db: aiosqlite.Connection) -> list[dict]:
             "FROM copied_positions WHERE source_address=? AND status='settled'",
             (address,))
         wins, realized = wrows[0]
+        # winner-discovery stats (primary path populates these, not account_scores)
+        wnrows = await db.execute_fetchall(
+            "SELECT correct_markets, edge_score, holdout_score FROM winner_stats "
+            "WHERE address=?", (address,))
+        wn = (dict(zip(["correct_markets", "edge_score", "holdout_score"], wnrows[0]))
+              if wnrows else {})
         out.append({
             "address": address,
             "rank": score.get("rank"),
@@ -413,6 +419,9 @@ async def account_overview(db: aiosqlite.Connection) -> list[dict]:
             "roi": score.get("roi"),
             "n_resolved": score.get("n_resolved"),
             "recency_pnl": score.get("recency_pnl"),
+            "correct_markets": wn.get("correct_markets"),
+            "edge_score": wn.get("edge_score"),
+            "holdout_score": wn.get("holdout_score"),
             "n_open": counts.get("open", 0),
             "n_settled": counts.get("settled", 0),
             "settled_wins": wins,

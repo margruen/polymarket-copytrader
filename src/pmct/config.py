@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     # --- winners discovery (primary candidate source) ---
     winner_top_n: int = 80               # resolved markets to scan
     winner_scan_pages: int = 3           # pages of the resolved-markets list
-    winner_max_pages: int = 8            # /trades pages per market (deep = earlier buys)
+    winner_max_pages: int = 15           # /trades pages per market (deeper = earlier, higher-edge buys)
     winner_top_k: int = 50               # tracked candidates kept
     winner_scan_window_days: int = 365   # how far back to scan (durability)
     winner_split_days: int = 120         # train/holdout boundary = now - this

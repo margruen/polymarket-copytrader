@@ -171,3 +171,27 @@ def test_dashboard_shows_potential_outcome_and_age(tmp_path):
     assert "Win / Risk" in html                # column present
     assert "Age" in html                       # 'At' replaced by relative Age
     assert "$0.00" not in html or "Stake" in html  # stake no longer shows $0
+
+
+def test_dashboard_shows_winner_stats(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    import asyncio
+    from pmct.store import repo
+
+    async def seed():
+        await init_db(db_path)
+        async with connect(db_path) as db:
+            await repo.replace_tracked(db, ["0xWIN"], "2026-06-01T00:00:00")
+            await repo.upsert_winner_stats(db, "0xWIN", correct_markets=7,
+                                           edge_score=2.34, holdout_score=0.81,
+                                           updated_at="2026-06-01T00:00:00")
+            await db.commit()
+
+    asyncio.run(seed())
+    client = TestClient(create_app(db_path))
+    html = client.get("/").text
+    assert "0xWIN" in html
+    assert ">7<" in html          # correct_markets (calls)
+    assert "2.34" in html         # edge score
+    assert "0.81" in html         # out-of-sample edge
+    assert "Calls" in html and "Edge" in html and "OOS" in html
