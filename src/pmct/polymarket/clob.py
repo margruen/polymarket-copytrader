@@ -40,6 +40,11 @@ class ClobAPI:
     async def is_resolved(self, condition_id: str) -> bool:
         return bool((await self.market(condition_id)).get("closed"))
 
+    async def tags(self, condition_id: str) -> list[str]:
+        """Category tags for a market, e.g. ['Politics','Geopolitics'] or
+        ['Sports','MLB']. Used to filter out unpredictable categories."""
+        return list((await self.market(condition_id)).get("tags") or [])
+
     async def token_id(self, condition_id: str, side: str) -> str:
         tokens = (await self.market(condition_id)).get("tokens", [])
         for tok in tokens:

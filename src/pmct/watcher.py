@@ -2,6 +2,7 @@ import aiosqlite
 import httpx
 
 from pmct.classify import ClassifyContext, classify_trade
+from pmct.category import category_blocked
 from pmct.store import repo
 
 # Per-trade failures we tolerate by skipping the signal (market not in CLOB,
@@ -12,17 +13,32 @@ _SKIPPABLE = (httpx.HTTPStatusError, httpx.RequestError, KeyError)
 
 async def run_watcher(
     data_api, gamma_api, db: aiosqlite.Connection, *, tracked: list[str],
-    min_entry_usdc: float, now: str,
+    min_entry_usdc: float, now: str, tags_api=None,
+    exclude_categories=frozenset(),
 ) -> None:
-    """One watch cycle over all tracked accounts. Emits deduped signals."""
-    # Trades cluster into a few markets; cache resolution lookups for this cycle
-    # so we hit the CLOB once per market, not once per trade.
+    """One watch cycle over all tracked accounts. Emits deduped signals.
+
+    If `tags_api` is given, markets whose category tags intersect
+    `exclude_categories` (e.g. sports) are skipped — copy edge only exists in
+    analytically-predictable categories like politics.
+    """
+    # Trades cluster into a few markets; cache CLOB lookups for this cycle so we
+    # hit the API once per market, not once per trade.
     resolution_cache: dict[str, bool] = {}
+    blocked_cache: dict[str, bool] = {}
 
     async def _resolved(market_id: str) -> bool:
         if market_id not in resolution_cache:
             resolution_cache[market_id] = await gamma_api.is_resolved(market_id)
         return resolution_cache[market_id]
+
+    async def _blocked(market_id: str) -> bool:
+        if not tags_api or not exclude_categories:
+            return False
+        if market_id not in blocked_cache:
+            tags = await tags_api.tags(market_id)
+            blocked_cache[market_id] = category_blocked(tags, exclude_categories)
+        return blocked_cache[market_id]
 
     for address in tracked:
         _last_id, last_ts = await repo.get_cursor(db, address)
@@ -47,7 +63,7 @@ async def run_watcher(
                     min_entry_usdc=min_entry_usdc,
                 )
                 signal_type = classify_trade(trade, ctx)
-                if signal_type is not None:
+                if signal_type is not None and not await _blocked(trade.market_id):
                     consensus = 0
                     if signal_type == "ENTRY":
                         consensus = await repo.count_entry_sources(

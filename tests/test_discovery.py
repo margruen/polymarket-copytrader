@@ -6,7 +6,7 @@ class FakeDataAPI:
     def __init__(self, large_trade_addrs):
         self._lt = large_trade_addrs
 
-    async def large_trades(self, min_usdc, limit=500):
+    async def large_trades(self, min_usdc, limit=500, pages=1):
         return list(self._lt)
 
 
