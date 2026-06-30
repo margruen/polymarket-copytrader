@@ -41,11 +41,13 @@ class DataAPI:
         await self._client.aclose()
 
     async def activity(
-        self, address: str, since: str | None = None, limit: int = 500
+        self, address: str, since: str | None = None, limit: int = 500,
+        offset: int = 0,
     ) -> list[Trade]:
-        resp = await self._client.get(
-            f"{self._base}/activity", params={"user": address, "limit": limit}
-        )
+        params: dict = {"user": address, "limit": limit}
+        if offset:
+            params["offset"] = offset
+        resp = await self._client.get(f"{self._base}/activity", params=params)
         resp.raise_for_status()
         trades = [self._parse_trade(row, address) for row in resp.json()]
         trades = [t for t in trades if t is not None]

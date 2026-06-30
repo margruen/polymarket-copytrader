@@ -78,3 +78,13 @@ async def test_activity_since_filters_client_side():
     trades = await api.activity("0xAAA", since=cutoff)
     await api.aclose()
     assert [t.trade_id for t in trades] == ["0xnew:t:BUY"]
+
+
+@respx.mock
+async def test_activity_passes_offset_param():
+    route = respx.get("https://data-api.polymarket.com/activity").mock(
+        return_value=httpx.Response(200, json=[]))
+    api = DataAPI(base="https://data-api.polymarket.com")
+    await api.activity("0xA", offset=500)
+    await api.aclose()
+    assert route.calls.last.request.url.params["offset"] == "500"

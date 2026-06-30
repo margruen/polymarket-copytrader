@@ -23,9 +23,12 @@ async def _main():  # pragma: no cover - network entrypoint
     clob = ClobAPI(settings.clob_api_base)
     candidates = await seed_candidates(
         data, min_usdc=settings.large_trade_min_usdc)
-    print(f"seeded {len(candidates)} candidates; fetching into {CACHE_DB} ...")
+    # Deep history (offset pagination) so the cache reaches RESOLVED markets,
+    # not just the recent open ones. ~8 pages * 500 = up to 4000 trades/account.
+    print(f"seeded {len(candidates)} candidates; fetching deep into {CACHE_DB} ...")
     async with connect(CACHE_DB) as db:
-        await bt_fetch.fetch_all(data, gamma, clob, db, candidates=candidates)
+        await bt_fetch.fetch_all(data, gamma, clob, db, candidates=candidates,
+                                 max_pages=8)
         await db.commit()
     await data.aclose(); await gamma.aclose(); await clob.aclose()
     print("fetch complete")
