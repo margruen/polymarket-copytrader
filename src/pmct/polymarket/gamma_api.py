@@ -20,6 +20,14 @@ class Resolution:
     end_date: str | None
 
 
+@dataclass(frozen=True)
+class ResolvedMarket:
+    market_id: str
+    winning_outcome: str | None
+    volume: float
+    resolution_time: str | None   # umaEndDate (actual resolution) or endDate
+
+
 class GammaAPI:
     """Read-only client for Polymarket Gamma market metadata."""
 
@@ -37,6 +45,32 @@ class GammaAPI:
 
     async def is_resolved(self, market_id: str) -> bool:
         return (await self.market(market_id)).resolved
+
+    async def list_resolved(
+        self, *, limit: int = 100, offset: int = 0
+    ) -> list["ResolvedMarket"]:
+        resp = await self._client.get(
+            f"{self._base}/markets",
+            params={"closed": "true", "order": "volumeNum",
+                    "ascending": "false", "limit": limit, "offset": offset},
+        )
+        resp.raise_for_status()
+        out = []
+        for row in resp.json():
+            winner = None
+            outcomes = json.loads(row.get("outcomes", "[]") or "[]")
+            prices = json.loads(row.get("outcomePrices", "[]") or "[]")
+            for name, price in zip(outcomes, prices):
+                if float(price) >= 0.99:
+                    winner = name
+                    break
+            vol = row.get("volumeNum")
+            out.append(ResolvedMarket(
+                market_id=row["conditionId"], winning_outcome=winner,
+                volume=float(vol) if vol is not None else 0.0,
+                resolution_time=row.get("umaEndDate") or row.get("endDate"),
+            ))
+        return out
 
     async def resolution(self, condition_id: str) -> "Resolution":
         if not condition_id:
