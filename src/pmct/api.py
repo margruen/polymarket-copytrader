@@ -237,23 +237,22 @@ def create_app(db_path: str, mode: str = "paper",
                         "<tr><td colspan=8 class='empty'>No pending signals — "
                         "you're caught up.</td></tr>")
 
-        # --- tracked accounts ---
+        # --- tracked accounts (why tracked: pre-resolution winning calls) ---
+        def _f2(x):
+            return f"{x:.2f}" if x is not None else "–"
+
         def _acct_row(a):
             return (
-                f"<tr><td><span class='rank'>{a['rank'] or '–'}</span> "
-                f"<span class='num'>{_short(a['address'])}</span></td>"
-                f"<td>{_meter(a['resolved_win_rate'])}"
-                f"<span class='num dim'> {_pct(a['resolved_win_rate'])}</span></td>"
-                f"<td class='r'><span class='num "
-                f"{'pos' if (a['roi'] or 0) > 0 else 'neg' if (a['roi'] or 0) < 0 else 'dim'}'>"
-                f"{_pct(a['roi'])}</span></td>"
-                f"<td class='r num'>{a['n_resolved'] or 0}</td>"
+                f"<tr><td><span class='num'>{_short(a['address'])}</span></td>"
+                f"<td class='r num'>{a.get('correct_markets') or 0}</td>"
+                f"<td class='r num teal'>{_f2(a.get('edge_score'))}</td>"
+                f"<td class='r num'>{_f2(a.get('holdout_score'))}</td>"
                 f"<td class='r num'>{a['n_open']}</td>"
                 f"<td class='r num'>{a['settled_wins']}/{a['n_settled']}</td>"
                 f"<td class='r'>{_money(a['realized_pnl'])}</td></tr>")
         acct_body = ("".join(_acct_row(a) for a in accounts) if accounts else
                      "<tr><td colspan=7 class='empty'>No tracked accounts yet — "
-                     "the scorer runs on the next refresh.</td></tr>")
+                     "winners discovery runs on the next refresh.</td></tr>")
 
         # --- open positions ---
         def _pos_row(p):
@@ -324,9 +323,11 @@ def create_app(db_path: str, mode: str = "paper",
   <section class=panel>
     <div class=phead><h2>Tracked accounts</h2>
       <span class=ct>{len(accounts)}</span></div>
-    <table><thead><tr><th>Account</th><th>Win rate</th><th class=r>ROI</th>
-      <th class=r>Resolved</th><th class=r>Open</th><th class=r>Won/Settled</th>
-      <th class=r>Realized</th></tr></thead><tbody>{acct_body}</tbody></table>
+    <table><thead><tr><th>Account</th><th class=r>Calls</th>
+      <th class=r title="full-window edge-weighted score">Edge</th>
+      <th class=r title="out-of-sample edge">OOS</th><th class=r>Open</th>
+      <th class=r>Won/Settled</th><th class=r>Realized</th></tr></thead>
+      <tbody>{acct_body}</tbody></table>
   </section>
   <div class=row2>
     <section class=panel>
