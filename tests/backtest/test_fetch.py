@@ -66,6 +66,40 @@ async def test_fetch_all_populates_resolutions_and_series(tmp_path):
     assert tmap == {("m1", "Yes"): "tok-m1-Yes"}   # mapping persisted at fetch
 
 
+class FlakyClob:
+    """token_id raises for the empty-outcome side, succeeds otherwise."""
+    async def token_id(self, condition_id, side):
+        if side == "":
+            raise KeyError(f"no token for outcome '' in {condition_id}")
+        return f"tok-{condition_id}-{side}"
+
+    async def prices_history(self, token_id, *, start_ts, end_ts, fidelity=1):
+        return [(start_ts, 0.5)]
+
+
+class TwoSideData:
+    async def activity(self, address, since=None, limit=500):
+        return [
+            Trade(trade_id="g1", address=address, market_id="m1", side="Yes",
+                  action="BUY", size=10, price=0.5, ts="2026-06-30T00:00:01+00:00"),
+            Trade(trade_id="b1", address=address, market_id="m1", side="",
+                  action="BUY", size=10, price=0.5, ts="2026-06-30T00:00:02+00:00"),
+        ]
+
+
+async def test_fetch_all_skips_unresolvable_side_and_continues(tmp_path):
+    db = str(tmp_path / "bt.db")
+    await init_cache(db)
+    async with connect(db) as c:
+        # must not raise despite the empty-outcome side failing token lookup
+        await bt_fetch.fetch_all(TwoSideData(), FakeGamma(), FlakyClob(), c,
+                                 candidates=["0xA"])
+        await c.commit()
+        from pmct.backtest.store import load_token_map
+        tmap = await load_token_map(c)
+    assert tmap == {("m1", "Yes"): "tok-m1-Yes"}   # good side mapped, bad side skipped
+
+
 class CountingGamma:
     def __init__(self):
         self.calls = 0

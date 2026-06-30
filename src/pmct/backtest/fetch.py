@@ -1,8 +1,13 @@
 from datetime import datetime, timezone
 
 import aiosqlite
+import httpx
 
 from pmct.backtest import store
+
+# Per-(market,side) failures we tolerate by skipping that group and continuing
+# the fetch: token not on CLOB (empty/odd outcome, delisted) or transient errors.
+_SKIPPABLE = (httpx.HTTPStatusError, httpx.RequestError, KeyError, ValueError)
 
 
 async def fetch_account(data_api, db: aiosqlite.Connection, address: str) -> int:
@@ -50,19 +55,24 @@ async def fetch_all(
     )
     seen_markets: set[str] = set()
     for market_id, side, min_ts, max_ts in rows:
-        if market_id not in seen_markets:
-            res = await gamma_api.resolution(market_id)
-            await store.upsert_resolution(
-                db, market_id=res.market_id, resolved=res.resolved,
-                winning_outcome=res.winning_outcome, volume=res.volume,
-                end_date=res.end_date,
+        try:
+            if market_id not in seen_markets:
+                res = await gamma_api.resolution(market_id)
+                await store.upsert_resolution(
+                    db, market_id=res.market_id, resolved=res.resolved,
+                    winning_outcome=res.winning_outcome, volume=res.volume,
+                    end_date=res.end_date,
+                )
+                seen_markets.add(market_id)
+            token_id = await clob_api.token_id(market_id, side)
+            await store.upsert_token_map(db, market_id, side, token_id)
+            series = await clob_api.prices_history(
+                token_id, start_ts=_epoch(min_ts), end_ts=_epoch(max_ts) + 3600,
+                fidelity=1,
             )
-            seen_markets.add(market_id)
-        token_id = await clob_api.token_id(market_id, side)
-        await store.upsert_token_map(db, market_id, side, token_id)
-        series = await clob_api.prices_history(
-            token_id, start_ts=_epoch(min_ts), end_ts=_epoch(max_ts) + 3600,
-            fidelity=1,
-        )
-        await store.insert_price_points(db, token_id, series)
-        await db.commit()   # checkpoint each market's resolution + series
+            await store.insert_price_points(db, token_id, series)
+            await db.commit()   # checkpoint each market's resolution + series
+        except _SKIPPABLE:
+            # market/side not resolvable on CLOB (e.g. empty outcome, delisted,
+            # transient API error): skip this group, keep the fetch going.
+            continue
