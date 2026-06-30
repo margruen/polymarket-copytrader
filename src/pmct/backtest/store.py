@@ -34,6 +34,12 @@ CREATE TABLE IF NOT EXISTS bt_meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS bt_token_map (
+    market_id TEXT NOT NULL,
+    side      TEXT NOT NULL,
+    token_id  TEXT NOT NULL,
+    PRIMARY KEY (market_id, side)
+);
 """
 
 
@@ -106,3 +112,20 @@ async def insert_price_points(
         "ON CONFLICT(token_id, t) DO NOTHING",
         [(token_id, t, p) for t, p in points],
     )
+
+
+async def upsert_token_map(
+    db: aiosqlite.Connection, market_id: str, side: str, token_id: str
+) -> None:
+    await db.execute(
+        "INSERT INTO bt_token_map (market_id, side, token_id) VALUES (?, ?, ?) "
+        "ON CONFLICT(market_id, side) DO UPDATE SET token_id = excluded.token_id",
+        (market_id, side, token_id),
+    )
+
+
+async def load_token_map(db: aiosqlite.Connection) -> dict:
+    """Return {(market_id, side): token_id} for backtest book/series routing."""
+    rows = await db.execute_fetchall(
+        "SELECT market_id, side, token_id FROM bt_token_map")
+    return {(m, s): t for m, s, t in rows}

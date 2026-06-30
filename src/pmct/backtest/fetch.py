@@ -59,6 +59,7 @@ async def fetch_all(
             )
             seen_markets.add(market_id)
         token_id = await clob_api.token_id(market_id, side)
+        await store.upsert_token_map(db, market_id, side, token_id)
         series = await clob_api.prices_history(
             token_id, start_ts=_epoch(min_ts), end_ts=_epoch(max_ts) + 3600,
             fidelity=1,

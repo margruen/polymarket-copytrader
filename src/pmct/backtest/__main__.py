@@ -34,17 +34,19 @@ async def _main():  # pragma: no cover - network entrypoint
 async def _run_cli():  # pragma: no cover - reads cache, prints report
     from pmct.backtest.run import run_backtest
     from pmct.backtest.report import write_csv
-    from pmct.backtest.store import connect
+    from pmct.backtest.store import connect, load_token_map
 
     haircuts = [0.0, 0.01, 0.02, 0.03]
     lags = [0, 60, 300]
     async with connect("backtest.db") as db:
+        # real (market, side) -> CLOB token id, cached during fetch
+        tmap = await load_token_map(db)
         result = await run_backtest(
             db, split_dates=["2026-03-01T00:00:00+00:00",
                              "2026-05-01T00:00:00+00:00"],
             lags=lags, haircuts=haircuts, top_k=20, default_usdc=50.0,
             fee_bps=0, max_chase=0.10, min_resolved=5, min_roi=0.0,
-            window_days=3650, token_key=lambda m, s: f"{m}|{s}")
+            window_days=3650, token_key=lambda m, s: tmap.get((m, s)))
     out_path = "reports/backtest/results.csv"
     write_csv(result["cells"], out_path)
     print(f"wrote {len(result['cells'])} cells to {out_path}")

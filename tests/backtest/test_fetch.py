@@ -59,8 +59,11 @@ async def test_fetch_all_populates_resolutions_and_series(tmp_path):
             "SELECT market_id, winning_outcome FROM bt_resolutions")
         series = await c.execute_fetchall(
             "SELECT DISTINCT token_id FROM bt_price_series")
+        from pmct.backtest.store import load_token_map
+        tmap = await load_token_map(c)
     assert res == [("m1", "Yes")]
     assert series == [("tok-m1-Yes",)]
+    assert tmap == {("m1", "Yes"): "tok-m1-Yes"}   # mapping persisted at fetch
 
 
 class CountingGamma:
