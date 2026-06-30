@@ -32,8 +32,8 @@ async def _main():  # pragma: no cover - network entrypoint
 
 
 async def _run_cli():  # pragma: no cover - reads cache, prints report
-    import json as _json
     from pmct.backtest.run import run_backtest
+    from pmct.backtest.report import write_csv
     from pmct.backtest.store import connect
 
     haircuts = [0.0, 0.01, 0.02, 0.03]
@@ -45,7 +45,9 @@ async def _run_cli():  # pragma: no cover - reads cache, prints report
             lags=lags, haircuts=haircuts, top_k=20, default_usdc=50.0,
             fee_bps=0, max_chase=0.10, min_resolved=5, min_roi=0.0,
             window_days=3650, token_key=lambda m, s: f"{m}|{s}")
-    print(_json.dumps({str(k): v for k, v in result["cells"].items()}, indent=2))
+    out_path = "reports/backtest/results.csv"
+    write_csv(result["cells"], out_path)
+    print(f"wrote {len(result['cells'])} cells to {out_path}")
     print("per-T top-K:", result["per_t_topk"])
     print("coverage:", result["coverage"])
 
