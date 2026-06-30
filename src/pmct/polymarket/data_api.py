@@ -18,6 +18,15 @@ class Trade:
 
 
 @dataclass(frozen=True)
+class MarketTrade:
+    address: str
+    side: str        # BUY|SELL
+    outcome: str     # outcome name
+    price: float
+    ts: int          # unix seconds
+
+
+@dataclass(frozen=True)
 class Position:
     market_id: str   # conditionId
     side: str        # outcome name
@@ -87,6 +96,22 @@ class DataAPI:
             if len(rows) < limit:
                 break
         return seen
+
+    async def market_trades(
+        self, condition_id: str, *, limit: int = 500, offset: int = 0
+    ) -> list["MarketTrade"]:
+        resp = await self._client.get(
+            f"{self._base}/trades",
+            params={"market": condition_id, "limit": limit, "offset": offset},
+        )
+        resp.raise_for_status()
+        return [
+            MarketTrade(
+                address=r["proxyWallet"], side=r["side"], outcome=r["outcome"],
+                price=float(r["price"]), ts=int(r["timestamp"]),
+            )
+            for r in resp.json()
+        ]
 
     @staticmethod
     def _parse_trade(row: dict, address: str) -> Trade | None:

@@ -57,6 +57,8 @@ async def _scheduler(settings: Settings):  # pragma: no cover - long-running loo
                 await refresh_tracked(
                     data, db, settings=settings,
                     now=datetime.now(timezone.utc), now_iso=now,
+                    gamma_api=gamma, clob_api=clob, winner_data_api=data,
+                    include_categories=parse_categories(settings.include_categories),
                 )
                 elapsed = 0.0
             await run_once(

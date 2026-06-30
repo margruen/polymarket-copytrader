@@ -36,6 +36,18 @@ class Settings(BaseSettings):
     scorer_min_roi: float = 0.0             # min ROI fraction to be tracked
     scorer_window_days: int = 90            # recency window for secondary PnL
 
+    # --- winners discovery (primary candidate source) ---
+    winner_top_n: int = 80               # resolved markets to scan
+    winner_scan_pages: int = 3           # pages of the resolved-markets list
+    winner_max_pages: int = 8            # /trades pages per market (deep = earlier buys)
+    winner_top_k: int = 50               # tracked candidates kept
+    winner_scan_window_days: int = 365   # how far back to scan (durability)
+    winner_split_days: int = 120         # train/holdout boundary = now - this
+    winner_min_train_markets: int = 3    # min correct calls in train to qualify
+    winner_min_holdout_markets: int = 1  # min holdout activity (else 'inactive')
+    winner_min_holdout: float = 0.0      # min holdout edge to pass
+    discovery_trades_fallback: bool = True  # fall back to /trades if winners empty
+
     # --- infra ---
     db_path: str = "pmct.db"
     data_api_base: str = "https://data-api.polymarket.com"
