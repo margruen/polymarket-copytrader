@@ -457,3 +457,12 @@ async def winner_stats(db: aiosqlite.Connection) -> dict:
         "SELECT address, correct_markets, edge_score, holdout_score FROM winner_stats")
     return {a: {"correct_markets": cm, "edge_score": es, "holdout_score": hs}
             for a, cm, es, hs in rows}
+
+
+async def set_account_source(
+    db: aiosqlite.Connection, address: str, source: str
+) -> None:
+    """Force an account's discovery source (e.g. promote to 'winner' even if it
+    was previously seeded by another path). upsert_account is first-write-wins."""
+    await db.execute(
+        "UPDATE accounts SET source = ? WHERE address = ?", (source, address))

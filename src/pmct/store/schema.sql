@@ -1,7 +1,7 @@
 CREATE TABLE IF NOT EXISTS accounts (
     address     TEXT PRIMARY KEY,
     first_seen  TEXT NOT NULL,
-    source      TEXT NOT NULL            -- 'leaderboard' | 'large_trade'
+    source      TEXT NOT NULL            -- 'leaderboard' | 'large_trade' | 'winner'
 );
 
 CREATE TABLE IF NOT EXISTS account_scores (

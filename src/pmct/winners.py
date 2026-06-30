@@ -1,4 +1,10 @@
 from dataclasses import dataclass
+from datetime import datetime, timezone
+
+import aiosqlite
+
+from pmct.category import keep_market
+from pmct.store import repo
 
 
 @dataclass
@@ -9,14 +15,29 @@ class Candidate:
     holdout_score: float
 
 
+def _canon_ts(ts: str) -> str:
+    """Canonical, fixed-width UTC ISO ('+00:00', no microseconds) so lexical
+    comparison is chronological regardless of source format ('Z' vs '+00:00')."""
+    dt = datetime.fromisoformat((ts or "").replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _epoch(iso_ts: str) -> int:
+    dt = datetime.fromisoformat((iso_ts or "").replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return int(dt.timestamp())
+
+
 def score_consistency(
     calls: list[tuple], split_ts: str, *, min_train_markets: int,
     min_holdout_markets: int, min_holdout: float,
 ) -> tuple[list["Candidate"], int]:
     """calls: (address, market_id, resolution_ts, entry_price). resolution_ts and
-    split_ts are ISO strings compared lexically (sortable). Returns
-    (survivors ranked by full-window edge desc, inactive_count)."""
-    # per account: distinct markets per period with best (lowest) entry price
+    split_ts are compared lexically — callers pass canonical timestamps (see
+    `_canon_ts`). Returns (survivors ranked by full-window edge desc, inactive_count)."""
     acc: dict[str, dict] = {}
     for address, market_id, ts, price in calls:
         a = acc.setdefault(address, {"train": {}, "holdout": {}})
@@ -46,18 +67,13 @@ def score_consistency(
     return survivors, inactive
 
 
-import aiosqlite
-
-from pmct.category import keep_market
-from pmct.store import repo
-
-
 async def resolved_markets(
     gamma_api, clob_api, *, categories: frozenset, cutoff_ts: str, top_n: int,
     scan_pages: int = 1, page_size: int = 100,
 ) -> list[tuple]:
     """Volume-ordered resolved markets in allowed categories, resolved on/after
     cutoff_ts, capped at top_n. Returns (market_id, winning_outcome, resolution_ts)."""
+    cutoff = _canon_ts(cutoff_ts)
     out = []
     for page in range(scan_pages):
         markets = await gamma_api.list_resolved(limit=page_size, offset=page * page_size)
@@ -66,7 +82,7 @@ async def resolved_markets(
         for m in markets:
             if m.winning_outcome is None or not m.resolution_time:
                 continue
-            if m.resolution_time < cutoff_ts:
+            if _canon_ts(m.resolution_time) < cutoff:
                 continue
             try:
                 tags = await clob_api.tags(m.market_id)
@@ -105,14 +121,6 @@ async def winning_buyers(
     return best
 
 
-def _epoch(iso_ts: str) -> int:
-    from datetime import datetime, timezone
-    dt = datetime.fromisoformat((iso_ts or "").replace("Z", "+00:00"))
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return int(dt.timestamp())
-
-
 async def discover_winners(
     gamma_api, clob_api, data_api, db: aiosqlite.Connection, *, categories,
     cutoff_ts: str, split_ts: str, top_n: int, scan_pages: int, max_pages: int,
@@ -126,15 +134,17 @@ async def discover_winners(
     for market_id, winner, res_ts in markets:
         buyers = await winning_buyers(
             data_api, market_id, winner, _epoch(res_ts), max_pages=max_pages)
+        canon = _canon_ts(res_ts)
         for address, price in buyers.items():
-            calls.append((address, market_id, res_ts, price))
+            calls.append((address, market_id, canon, price))
 
     ranked, _inactive = score_consistency(
-        calls, split_ts=split_ts, min_train_markets=min_train_markets,
+        calls, split_ts=_canon_ts(split_ts), min_train_markets=min_train_markets,
         min_holdout_markets=min_holdout_markets, min_holdout=min_holdout)
     ranked = ranked[:top_k]
     for c in ranked:
         await repo.upsert_account(db, c.address, "winner", now)
+        await repo.set_account_source(db, c.address, "winner")
         await repo.upsert_winner_stats(
             db, c.address, correct_markets=c.correct_markets,
             edge_score=c.edge_score, holdout_score=c.holdout_score, updated_at=now)
