@@ -76,14 +76,27 @@ partitioned by time). It outputs the validated tracked set directly.
   max_pages)`** (per market) → `list[(address, entry_price)]`. Page the
   `/trades?market=conditionId` feed; keep `side=BUY`, `outcome==winning_outcome`,
   `ts < end_date`; for an account with multiple qualifying buys, keep its best
-  (lowest) entry price. Markets whose lookups fail are skipped and counted.
-- **`score_consistency(calls, split_ts)`** (pure) → `list[Candidate]`. Given all
+  (lowest) entry price. **Page oldest-first** (ascending / from `end_date`
+  backward) so the early low-price entries — the highest edge-weight signal — are
+  captured before the page cap, not dropped: the feed defaults to newest-first, so
+  the longshot entries `(1 − entry_price)` rewards are the *oldest* trades and
+  would otherwise be the first lost. (Ordering mechanism pinned during the probe.)
+  Markets whose lookups fail are skipped and counted.
+- **`score_consistency(calls, split_ts)`** (pure) →
+  `(list[Candidate], inactive_count)`. Given all
   `(address, market_id, end_date, entry_price)` correct-calls, split markets by
   `split_ts` into **train** (resolved before) and **holdout** (resolved after).
-  For each account compute `train_score` and `holdout_score` =
-  `Σ (1 − entry_price)` over distinct correct markets in each period. Rank by
-  `train_score`; **require `holdout_score ≥ min_holdout`** (skill persists
-  out-of-sample) and `train_markets ≥ min_train_markets`. Return survivors, ranked.
+  Per account compute distinct `train_markets`/`holdout_markets`, edge-weighted
+  `train_score`/`holdout_score` = `Σ (1 − entry_price)` over each period, and
+  `full_score` over **train+holdout pooled**.
+  **Gate, in order:** (a) `train_markets ≥ min_train_markets`; (b) **holdout
+  *activity*** — `holdout_markets ≥ min_holdout_markets`; an account inactive in
+  the holdout window is *not* failed as "wrong" — it's a separate `inactive`
+  outcome, counted and returned (so we can see if `split_ts` is mis-placed);
+  (c) for the active, `holdout_score ≥ min_holdout` (skill persisted out-of-sample).
+  **Rank survivors by `full_score`, NOT `train_score`** — the split *proves*
+  durability, then ranking uses all the evidence; ranking on the in-sample score
+  would re-introduce select-on-the-window-you-scored-in bias.
 - **`discover_winners(...)`** — orchestrates: enumerate → per-market winning
   buyers → `score_consistency` → top-K validated candidates. Upserts accounts
   (source `"winner"`) and `winner_stats`.
@@ -110,8 +123,9 @@ Gamma resolved markets (allow-cat, by volume, long scan window, top_n)
   └─ per market: winning outcome + end_date (Gamma resolution)
        └─ /trades?market=cond (paged): BUY & outcome==winner & ts<end_date
             → (account, market, end_date, entry_price)  [pre-resolution correct calls]
-  → split markets at T_split → train_score / holdout_score (edge-weighted)
-  → require holdout_score>=min AND train_markets>=min → ranked top-K
+  → split markets at T_split → train/holdout (edge-weighted)
+  → gate: train_markets>=min, holdout_markets>=min (active), holdout_score>=min
+  → rank survivors by FULL-window pooled score → top-K
   → replace_tracked → watcher (category-filtered signals) → approve → copy
 ```
 
@@ -144,7 +158,7 @@ Gamma resolved markets (allow-cat, by volume, long scan window, top_n)
 (default 4) + cached `resolution`; then a pure tally. Roughly `top_n × max_pages`
 calls per refresh (daily). All limits are config (`winner_top_n`, `winner_max_pages`,
 `winner_top_k`, `winner_scan_window_days`, `winner_split_days`, `winner_min_train_markets`,
-`winner_min_holdout`).
+`winner_min_holdout_markets`, `winner_min_holdout`).
 
 ## Error handling
 
@@ -156,28 +170,45 @@ calls per refresh (daily). All limits are config (`winner_top_n`, `winner_max_pa
 ## Limitations (stated, not hidden)
 
 - **Per-market trade sampling.** `max_pages` of `/trades` per market may not
-  surface every winning buyer in a very deep market, so an account's correct-call
-  count can be under-counted. Mitigated by scanning many markets and ranking on
-  the aggregate; a v2 can re-measure a shortlisted candidate precisely from its
-  full `/activity`. Documented, not silent.
+  surface every winning buyer in a very deep market. The cap is **aimed**
+  oldest-first so the high-edge early entries are kept (see `winning_buyers`); the
+  under-count then falls on low-edge near-resolution buyers, which the edge weight
+  already discounts. Mitigated further by scanning many markets and ranking on the
+  aggregate; a v2 can re-measure a shortlisted candidate from full `/activity`.
+  Documented, not silent.
+- **Holdout activity vs accuracy.** Accounts inactive in the holdout window are
+  reported as `inactive` (a counted, separate outcome), not failed as "wrong"; a
+  high inactive count signals a mis-placed `split_ts`. The tracked set still skews
+  toward holdout-active accounts (deliberate: no recent evidence → don't copy).
 - **Edge weight uses the account's own entry price**, a good per-account proxy for
   "how contested was this call." It does not model later price drift; that's fine
   for ranking skill.
 - **Survivorship**: only resolvable markets with a fetchable trade feed are used;
   skipped count is logged.
 
-## Risks
+## Risks / probe-time pins
 
 - **Listing resolved markets by category + volume** — Gamma exposes
   `closed`/`volumeNum`; category lives in CLOB `tags`. Exact query pinned during
   the plan by probing. Fallback: list resolved by volume (Gamma), filter category
   via tags fetched per market, capped at `top_n` kept.
+- **`/trades` ordering** — confirm whether the feed can be paged oldest-first (or
+  time-bounded); needed so `winning_buyers` captures the early low-price entries
+  rather than the page cap dropping them (newest-first default over-samples the
+  low-edge near-resolution buyers).
+- **`end_date` semantics** — confirm Gamma's end date is the **actual resolution
+  time**, not the scheduled close. The `ts < end_date` gate must key off real
+  resolution: if resolution can post-date the listed close, legitimate
+  late-but-pre-resolution buys would be wrongly excluded. Gate on resolution time
+  if exposed.
 
 ## Testing
 
-- **Unit:** `score_consistency` — edge weighting, train/holdout split, the
-  out-of-sample gate (an account strong in train but absent/negative in holdout is
-  rejected; a one-market lucky caller is rejected), tie/dedup. `winning_buyers`
+- **Unit:** `score_consistency` — edge weighting; train/holdout split; **ranking
+  by `full_score` not `train_score`** (a train-overperformer who's merely average
+  in holdout ranks below a steadier account with higher pooled score); the gate
+  (one-market lucky caller rejected; active-but-wrong-in-holdout rejected;
+  **inactive-in-holdout counted separately, not lumped with "wrong"**). `winning_buyers`
   filtering (BUY + winning outcome + pre-end_date only; best entry price per account).
 - **Integration:** `discover_winners` over fakes → validated ranked candidates →
   `replace_tracked`; a durable cross-period winner passes, a train-only and a
