@@ -104,3 +104,11 @@ CREATE TABLE IF NOT EXISTS market_titles (
     market_id TEXT PRIMARY KEY,    -- conditionId
     title     TEXT NOT NULL        -- human-readable market question
 );
+
+CREATE TABLE IF NOT EXISTS winner_stats (
+    address         TEXT PRIMARY KEY,
+    correct_markets INTEGER NOT NULL,   -- distinct resolved markets called correctly
+    edge_score      REAL NOT NULL,      -- full-window edge-weighted score
+    holdout_score   REAL,               -- out-of-sample edge score
+    updated_at      TEXT NOT NULL
+);

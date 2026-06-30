@@ -436,3 +436,24 @@ async def upsert_market_title(
 async def market_titles(db: aiosqlite.Connection) -> dict:
     rows = await db.execute_fetchall("SELECT market_id, title FROM market_titles")
     return {m: t for m, t in rows}
+
+
+async def upsert_winner_stats(
+    db: aiosqlite.Connection, address: str, *, correct_markets: int,
+    edge_score: float, holdout_score: float | None, updated_at: str,
+) -> None:
+    await db.execute(
+        "INSERT INTO winner_stats (address, correct_markets, edge_score, "
+        "holdout_score, updated_at) VALUES (?, ?, ?, ?, ?) "
+        "ON CONFLICT(address) DO UPDATE SET correct_markets=excluded.correct_markets, "
+        "edge_score=excluded.edge_score, holdout_score=excluded.holdout_score, "
+        "updated_at=excluded.updated_at",
+        (address, correct_markets, edge_score, holdout_score, updated_at),
+    )
+
+
+async def winner_stats(db: aiosqlite.Connection) -> dict:
+    rows = await db.execute_fetchall(
+        "SELECT address, correct_markets, edge_score, holdout_score FROM winner_stats")
+    return {a: {"correct_markets": cm, "edge_score": es, "holdout_score": hs}
+            for a, cm, es, hs in rows}
