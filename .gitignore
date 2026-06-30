@@ -10,3 +10,7 @@ venv/
 *.egg-info/
 
 reports/
+
+dashboard_preview.html
+*.db-journal
+watch.db

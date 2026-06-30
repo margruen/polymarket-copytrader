@@ -34,6 +34,7 @@ async def run_watcher(
                 db, trade.address, trade.market_id, trade.side
             )
             await repo.record_trade(db, trade)
+            await repo.upsert_market_title(db, trade.market_id, trade.title)
 
             try:
                 resolved = await _resolved(trade.market_id)

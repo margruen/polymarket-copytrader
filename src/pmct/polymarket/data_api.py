@@ -14,6 +14,7 @@ class Trade:
     size: float
     price: float | None
     ts: str          # ISO timestamp string, sortable
+    title: str = ""  # human-readable market question (from the activity feed)
 
 
 @dataclass(frozen=True)
@@ -98,6 +99,7 @@ class DataAPI:
             size=float(row["size"]),
             price=float(price) if price is not None else None,
             ts=_iso(row["timestamp"]),
+            title=row.get("title", "") or "",
         )
 
     @staticmethod

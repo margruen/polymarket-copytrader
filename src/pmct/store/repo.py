@@ -419,3 +419,20 @@ async def account_overview(db: aiosqlite.Connection) -> list[dict]:
             "realized_pnl": realized,
         })
     return out
+
+
+async def upsert_market_title(
+    db: aiosqlite.Connection, market_id: str, title: str
+) -> None:
+    if not title:
+        return
+    await db.execute(
+        "INSERT INTO market_titles (market_id, title) VALUES (?, ?) "
+        "ON CONFLICT(market_id) DO UPDATE SET title = excluded.title",
+        (market_id, title),
+    )
+
+
+async def market_titles(db: aiosqlite.Connection) -> dict:
+    rows = await db.execute_fetchall("SELECT market_id, title FROM market_titles")
+    return {m: t for m, t in rows}
