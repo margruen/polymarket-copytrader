@@ -99,3 +99,8 @@ CREATE TABLE IF NOT EXISTS app_state (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS market_titles (
+    market_id TEXT PRIMARY KEY,    -- conditionId
+    title     TEXT NOT NULL        -- human-readable market question
+);

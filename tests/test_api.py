@@ -62,8 +62,9 @@ def test_dashboard_lists_pending_signal(tmp_path):
     asyncio.run(_seed(db_path))
     client = TestClient(create_app(db_path))
     html = client.get("/").text
-    assert "sig_1" in html
-    assert "ENTRY" in html
+    assert "m1" in html                       # market rendered
+    assert "YES" in html                      # side rendered
+    assert "Pending signals" in html
 
 
 def test_kill_switch_toggle(tmp_path):
@@ -103,7 +104,7 @@ def test_dashboard_shows_tracked_accounts_and_outcomes(tmp_path):
     html = client.get("/").text
     assert "Tracked accounts" in html
     assert "0xACCT" in html                 # account surfaced with its score
-    assert "Settled copies" in html
+    assert "Settled" in html                # settled-outcomes panel
     assert "WON" in html                    # outcome shown
 
 
@@ -140,3 +141,20 @@ def test_ui_approve_bad_nonce_does_not_approve(tmp_path):
         async with connect(db_path) as db:
             return (await repo.get_signal(db, "sig_1"))["status"]
     assert asyncio.run(_status()) == "pending"   # bad nonce -> no change
+
+
+def test_dashboard_shows_market_title_not_just_hash(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    import asyncio
+    from pmct.store import repo
+
+    async def seed():
+        await _seed(db_path)   # pending signal on market m1
+        async with connect(db_path) as db:
+            await repo.upsert_market_title(db, "m1", "Will Acme win the cup?")
+            await db.commit()
+
+    asyncio.run(seed())
+    client = TestClient(create_app(db_path))
+    html = client.get("/").text
+    assert "Will Acme win the cup?" in html   # readable name, not just conditionId

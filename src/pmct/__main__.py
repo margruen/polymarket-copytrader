@@ -72,7 +72,8 @@ async def _main():  # pragma: no cover - process entrypoint
     settings = Settings()
     await init_db(settings.db_path)
     config = uvicorn.Config(
-        create_app(settings.db_path), host="127.0.0.1", port=8000,
+        create_app(settings.db_path, mode=settings.mode), host="127.0.0.1",
+        port=8000,
         log_level="info",
     )
     server = uvicorn.Server(config)
