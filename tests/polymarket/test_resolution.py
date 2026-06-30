@@ -48,3 +48,12 @@ async def test_resolution_missing_market_returns_unresolved():
     await api.aclose()
     assert r == Resolution(market_id="0xmissing", resolved=False,
                            winning_outcome=None, volume=None, end_date=None)
+
+
+async def test_resolution_empty_condition_id_is_unresolved_no_request():
+    # must not hit the network for an empty condition id
+    api = GammaAPI(base="https://gamma-api.polymarket.com")
+    r = await api.resolution("")
+    await api.aclose()
+    assert r == Resolution(market_id="", resolved=False, winning_outcome=None,
+                           volume=None, end_date=None)

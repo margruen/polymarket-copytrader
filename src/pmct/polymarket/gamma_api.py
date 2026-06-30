@@ -39,6 +39,8 @@ class GammaAPI:
         return (await self.market(market_id)).resolved
 
     async def resolution(self, condition_id: str) -> "Resolution":
+        if not condition_id:
+            return Resolution(condition_id, False, None, None, None)
         resp = await self._client.get(
             f"{self._base}/markets", params={"condition_ids": condition_id}
         )

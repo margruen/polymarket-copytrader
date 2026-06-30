@@ -88,3 +88,23 @@ async def test_activity_passes_offset_param():
     await api.activity("0xA", offset=500)
     await api.aclose()
     assert route.calls.last.request.url.params["offset"] == "500"
+
+
+@respx.mock
+async def test_activity_drops_rows_with_empty_market_or_outcome():
+    respx.get("https://data-api.polymarket.com/activity").mock(
+        return_value=httpx.Response(200, json=[
+            {"proxyWallet": "0xA", "timestamp": 1782768200, "conditionId": "",
+             "type": "TRADE", "size": 1, "price": 0.5, "asset": "t",
+             "side": "BUY", "outcome": "Yes", "transactionHash": "0xh1"},
+            {"proxyWallet": "0xA", "timestamp": 1782768201, "conditionId": "0xc",
+             "type": "TRADE", "size": 1, "price": 0.5, "asset": "t",
+             "side": "BUY", "outcome": "", "transactionHash": "0xh2"},
+            {"proxyWallet": "0xA", "timestamp": 1782768202, "conditionId": "0xc",
+             "type": "TRADE", "size": 1, "price": 0.5, "asset": "t",
+             "side": "BUY", "outcome": "Yes", "transactionHash": "0xh3"},
+        ]))
+    api = DataAPI(base="https://data-api.polymarket.com")
+    trades = await api.activity("0xA")
+    await api.aclose()
+    assert [t.trade_id for t in trades] == ["0xh3:t:BUY"]   # only the valid row
