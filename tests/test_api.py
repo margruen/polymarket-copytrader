@@ -105,3 +105,38 @@ def test_dashboard_shows_tracked_accounts_and_outcomes(tmp_path):
     assert "0xACCT" in html                 # account surfaced with its score
     assert "Settled copies" in html
     assert "WON" in html                    # outcome shown
+
+
+def test_dashboard_has_action_buttons_and_ui_approve_works(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    import asyncio
+    asyncio.run(_seed(db_path))   # seeds sig_1 with nonce N1, status pending
+    client = TestClient(create_app(db_path))
+    html = client.get("/").text
+    assert "/ui/signals/sig_1/approve?nonce=N1" in html   # Approve button present
+    assert "/ui/signals/sig_1/reject?nonce=N1" in html    # Reject button present
+    # clicking Approve (form POST) redirects home and approves the signal
+    r = client.post("/ui/signals/sig_1/approve", params={"nonce": "N1"})
+    assert r.status_code == 200   # followed 303 -> "/"
+    from pmct.store import repo
+    from pmct.store.db import connect
+
+    async def _status():
+        async with connect(db_path) as db:
+            return (await repo.get_signal(db, "sig_1"))["status"]
+    assert asyncio.run(_status()) == "approved"
+
+
+def test_ui_approve_bad_nonce_does_not_approve(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    import asyncio
+    asyncio.run(_seed(db_path))
+    client = TestClient(create_app(db_path))
+    client.post("/ui/signals/sig_1/reject", params={"nonce": "WRONG"})
+    from pmct.store import repo
+    from pmct.store.db import connect
+
+    async def _status():
+        async with connect(db_path) as db:
+            return (await repo.get_signal(db, "sig_1"))["status"]
+    assert asyncio.run(_status()) == "pending"   # bad nonce -> no change
