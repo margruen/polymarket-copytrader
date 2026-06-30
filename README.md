@@ -57,6 +57,33 @@ accumulated account universe on resolved-market performance. Markets are keyed b
 `conditionId`; resolution status and per-outcome token ids both come from CLOB
 `/markets/{conditionId}`.
 
+## Backtesting
+
+Offline copy-trade backtester (`pmct.backtest`) with its own cache (`backtest.db`):
+
+```bash
+python -m pmct.backtest        # phase 1: fetch candidates' history + resolutions + price series
+python -m pmct.backtest run    # phase 2: replay -> per-(mode,lag,haircut) cells -> reports/backtest/results.csv
+```
+
+- Reuses the live `classify_trade` (detection parity); only fills/settlement are
+  backtest-specific.
+- **Two realism knobs, swept**: `lag` (seconds you arrive late — fill = market price at
+  `source_ts + lag`) and `haircut` (adverse slippage). `max_chase` models *missed* fills
+  (price ran away). Headline = **breakeven surface**: how much lag + slippage the edge
+  survives.
+- **Mode A** (round-trip, mirrors source exits) and **Mode B** (hold-to-resolution); the
+  A−B gap isolates exit-timing edge from market-selection edge.
+- **Walk-forward**, no look-ahead: accounts are ranked only on markets resolved *before* the
+  split date T, then their post-T entries are copied. Run at multiple T to check stability.
+- ROI is over **peak concurrent capital**; a coverage report shows markets dropped
+  (unresolvable) vs retained, by count and volume.
+
+**One integration point before a real run:** `bt_price_series` is keyed by CLOB token id
+(set during fetch), so the `run` `token_key(market_id, side)` must resolve the same token id
+(map via `ClobAPI.token_id` and cache it). The current `run` CLI uses a placeholder key for
+the test path — wire the real mapping before trusting live numbers.
+
 ## Known follow-ups
 
 - **Live submission body** in `LivePlacer` (requires a funded account to verify against
