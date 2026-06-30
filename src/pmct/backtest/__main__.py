@@ -15,17 +15,40 @@ async def seed_candidates(data_api, *, min_usdc: float) -> list[str]:
     return list(dict.fromkeys(addrs))   # de-dupe, preserve first-seen order
 
 
+async def select_with_resolved(data_api, addrs, *, min_resolved: int = 1) -> list[str]:
+    """Keep only candidates with >= min_resolved RESOLVED positions.
+
+    Recent big traders from /trades are often fresh accounts with no settled
+    history; the backtest can only learn from accounts whose markets resolved,
+    so bias the cache toward them. Accounts whose positions can't be fetched are
+    dropped (not fatal)."""
+    keep = []
+    for a in addrs:
+        try:
+            positions = await data_api.positions(a)
+        except Exception:
+            continue
+        if sum(1 for p in positions if p.resolved) >= min_resolved:
+            keep.append(a)
+    return keep
+
+
 async def _main():  # pragma: no cover - network entrypoint
     settings = Settings()
     await init_cache(CACHE_DB)
     data = DataAPI(settings.data_api_base)
     gamma = GammaAPI(settings.gamma_api_base)
     clob = ClobAPI(settings.clob_api_base)
-    candidates = await seed_candidates(
-        data, min_usdc=settings.large_trade_min_usdc)
-    print(f"seeded {len(candidates)} candidates; fetching into {CACHE_DB} ...")
+    seeded = await seed_candidates(data, min_usdc=settings.large_trade_min_usdc)
+    # Keep only accounts that actually have resolved history (otherwise the
+    # backtest has nothing to learn from), then fetch deep (offset pagination)
+    # so the cache reaches those resolved markets. ~8 pages * 500/account.
+    candidates = await select_with_resolved(data, seeded)
+    print(f"seeded {len(seeded)} -> {len(candidates)} with resolved history; "
+          f"fetching deep into {CACHE_DB} ...")
     async with connect(CACHE_DB) as db:
-        await bt_fetch.fetch_all(data, gamma, clob, db, candidates=candidates)
+        await bt_fetch.fetch_all(data, gamma, clob, db, candidates=candidates,
+                                 max_pages=8)
         await db.commit()
     await data.aclose(); await gamma.aclose(); await clob.aclose()
     print("fetch complete")

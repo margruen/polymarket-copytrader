@@ -41,11 +41,13 @@ class DataAPI:
         await self._client.aclose()
 
     async def activity(
-        self, address: str, since: str | None = None, limit: int = 500
+        self, address: str, since: str | None = None, limit: int = 500,
+        offset: int = 0,
     ) -> list[Trade]:
-        resp = await self._client.get(
-            f"{self._base}/activity", params={"user": address, "limit": limit}
-        )
+        params: dict = {"user": address, "limit": limit}
+        if offset:
+            params["offset"] = offset
+        resp = await self._client.get(f"{self._base}/activity", params=params)
         resp.raise_for_status()
         trades = [self._parse_trade(row, address) for row in resp.json()]
         trades = [t for t in trades if t is not None]
@@ -80,14 +82,18 @@ class DataAPI:
         # (REDEEM/MERGE/SPLIT). For TRADE rows, 'side' carries BUY/SELL.
         atype = row.get("type", "TRADE")
         action = row["side"] if atype == "TRADE" else atype
+        market_id = row.get("conditionId") or ""
+        side = row.get("outcome") or ""
+        if not market_id or not side:
+            return None   # junk row (no market or no outcome) — unusable, drop it
         tx = row.get("transactionHash", "")
         asset = row.get("asset", "")
         price = row.get("price")
         return Trade(
             trade_id=f"{tx}:{asset}:{action}",
             address=row.get("proxyWallet", address),
-            market_id=row["conditionId"],
-            side=row["outcome"],
+            market_id=market_id,
+            side=side,
             action=action,
             size=float(row["size"]),
             price=float(price) if price is not None else None,

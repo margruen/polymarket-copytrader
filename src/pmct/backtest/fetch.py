@@ -10,23 +10,40 @@ from pmct.backtest import store
 _SKIPPABLE = (httpx.HTTPStatusError, httpx.RequestError, KeyError, ValueError)
 
 
-async def fetch_account(data_api, db: aiosqlite.Connection, address: str) -> int:
-    """Fetch an account's activity since its cursor; upsert; advance cursor.
+async def fetch_account(
+    data_api, db: aiosqlite.Connection, address: str, *,
+    max_pages: int = 1, page_size: int = 500,
+) -> int:
+    """Fetch an account's activity, paginating backward in time via offset to
+    reach older (resolved) markets. Returns the number of NEW trades stored.
 
-    Returns the number of trades fetched this call. Resumable: re-running only
-    pulls trades newer than the stored cursor.
+    Stops early when a page adds no new trades (already cached) or returns fewer
+    than `page_size` rows (end of history). The cursor records the newest ts.
     """
-    cursor = await store.get_cursor(db, address)
-    trades = await data_api.activity(address, since=cursor)
-    for t in trades:
-        await store.upsert_trade(
-            db, address=t.address, trade_id=t.trade_id, market_id=t.market_id,
-            side=t.side, action=t.action, size=t.size, price=t.price, ts=t.ts,
-        )
-    if trades:
-        newest = max(t.ts for t in trades)
+    newest = await store.get_cursor(db, address)
+    total_new = 0
+    for page in range(max_pages):
+        trades = await data_api.activity(
+            address, limit=page_size, offset=page * page_size)
+        if not trades:
+            break
+        before = await store.count_trades(db)
+        for t in trades:
+            await store.upsert_trade(
+                db, address=t.address, trade_id=t.trade_id,
+                market_id=t.market_id, side=t.side, action=t.action,
+                size=t.size, price=t.price, ts=t.ts,
+            )
+        added = await store.count_trades(db) - before
+        total_new += added
+        page_max = max(t.ts for t in trades)
+        if newest is None or page_max > newest:
+            newest = page_max
+        if added == 0 or len(trades) < page_size:
+            break   # caught up to cache, or reached the end of history
+    if newest is not None:
         await store.set_cursor(db, address, newest)
-    return len(trades)
+    return total_new
 
 
 def _epoch(iso_ts: str) -> int:
@@ -38,15 +55,15 @@ def _epoch(iso_ts: str) -> int:
 
 async def fetch_all(
     data_api, gamma_api, clob_api, db: aiosqlite.Connection, *,
-    candidates: list[str],
+    candidates: list[str], max_pages: int = 1,
 ) -> None:
-    """Full fetch: each candidate's activity, then per-market resolution +
-    per-token price series spanning that token's trades."""
+    """Full fetch: each candidate's activity (paginated `max_pages` deep), then
+    per-market resolution + per-token price series spanning that token's trades."""
     # Commit after each account so the cursor survives a later crash — the whole
     # point of resumability. The bulk activity work is durable before the
     # per-market API phase begins.
     for address in candidates:
-        await fetch_account(data_api, db, address)
+        await fetch_account(data_api, db, address, max_pages=max_pages)
         await db.commit()
 
     # distinct (market_id, side) and their trade-time spans, from the cache
