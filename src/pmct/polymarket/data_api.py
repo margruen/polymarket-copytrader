@@ -104,11 +104,15 @@ class DataAPI:
 
     @staticmethod
     def _parse_position(row: dict) -> Position:
+        # Use cashPnl (TOTAL p&l = realized + unrealized), not realizedPnl.
+        # For a resolved/redeemable position cashPnl IS the final outcome;
+        # realizedPnl only captures partial profit-taking and made big losers
+        # (every share -> $0) look profitable, so the scorer tracked losers.
         return Position(
             market_id=row["conditionId"],
             side=row["outcome"],
             cost_usdc=float(row.get("initialValue", 0.0)),
-            realized_pnl=float(row.get("realizedPnl", 0.0)),
+            realized_pnl=float(row.get("cashPnl", 0.0) or 0.0),
             resolved=bool(row.get("redeemable")),
             resolved_at=row.get("endDate"),
         )

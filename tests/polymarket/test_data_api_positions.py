@@ -11,15 +11,17 @@ async def test_positions_parses_real_shape():
             200,
             json=[
                 {
+                    # winner: realizedPnl small, but cashPnl is the true outcome
                     "proxyWallet": "0xAAA", "conditionId": "0xc1",
                     "outcome": "Yes", "initialValue": "100",
-                    "realizedPnl": "40", "redeemable": True,
+                    "realizedPnl": "5", "cashPnl": "40", "redeemable": True,
                     "endDate": "2026-06-20T00:00:00Z",
                 },
                 {
+                    # loser: realizedPnl positive (partial sells), cashPnl negative
                     "proxyWallet": "0xAAA", "conditionId": "0xc2",
                     "outcome": "No", "initialValue": "50",
-                    "realizedPnl": "0", "redeemable": False,
+                    "realizedPnl": "10", "cashPnl": "-50", "redeemable": True,
                     "endDate": "2026-12-31T00:00:00Z",
                 },
             ],
@@ -28,12 +30,13 @@ async def test_positions_parses_real_shape():
     api = DataAPI(base="https://data-api.polymarket.com")
     positions = await api.positions("0xAAA")
     await api.aclose()
+    # realized_pnl reflects cashPnl (true total P&L), so the loser scores negative
     assert positions == [
         Position(market_id="0xc1", side="Yes", cost_usdc=100.0,
                  realized_pnl=40.0, resolved=True,
                  resolved_at="2026-06-20T00:00:00Z"),
         Position(market_id="0xc2", side="No", cost_usdc=50.0,
-                 realized_pnl=0.0, resolved=False,
+                 realized_pnl=-50.0, resolved=True,
                  resolved_at="2026-12-31T00:00:00Z"),
     ]
 
