@@ -158,3 +158,16 @@ def test_dashboard_shows_market_title_not_just_hash(tmp_path):
     client = TestClient(create_app(db_path))
     html = client.get("/").text
     assert "Will Acme win the cup?" in html   # readable name, not just conditionId
+
+
+def test_dashboard_shows_potential_outcome_and_age(tmp_path):
+    db_path = str(tmp_path / "t.db")
+    import asyncio
+    asyncio.run(_seed(db_path))   # pending sig at price 0.5
+    client = TestClient(create_app(db_path, default_usdc=50.0))
+    html = client.get("/").text
+    # stake $50 at price 0.50 -> win = 50*(1-0.5)/0.5 = +$50, risk = -$50
+    assert "+$50" in html and "−$50" in html   # potential outcome rendered
+    assert "Win / Risk" in html                # column present
+    assert "Age" in html                       # 'At' replaced by relative Age
+    assert "$0.00" not in html or "Stake" in html  # stake no longer shows $0

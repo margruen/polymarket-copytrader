@@ -1,4 +1,5 @@
 import html
+from datetime import datetime, timezone
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -35,6 +36,31 @@ def _pct(x) -> str:
 
 def _t(ts: str) -> str:
     return ts[11:16] if ts and len(ts) >= 16 else (ts or "")
+
+
+def _age(ts: str, now: datetime) -> str:
+    """Relative age (timezone-free for the reader). Source times are UTC."""
+    try:
+        dt = datetime.fromisoformat((ts or "").replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+    except (ValueError, AttributeError):
+        return ts or ""
+    sec = max(0.0, (now - dt).total_seconds())
+    if sec < 90:
+        return f"{int(sec)}s"
+    if sec < 5400:
+        return f"{int(sec // 60)}m"
+    if sec < 172800:
+        return f"{int(sec // 3600)}h"
+    return f"{int(sec // 86400)}d"
+
+
+def _winrisk(win: float, risk: float) -> str:
+    """Potential outcome of a bet: profit if the side wins, loss if it doesn't."""
+    return (f"<span class='num pos'>+${win:,.0f}</span>"
+            f"<span class='dim'> / </span>"
+            f"<span class='num neg'>−${abs(risk):,.0f}</span>")
 
 
 def _esc(s) -> str:
@@ -128,7 +154,8 @@ setInterval(tick, 10000);
 """
 
 
-def create_app(db_path: str, mode: str = "paper") -> FastAPI:
+def create_app(db_path: str, mode: str = "paper",
+               default_usdc: float = 50.0) -> FastAPI:
     app = FastAPI(title="pmct")
 
     @app.get("/healthz")
@@ -174,6 +201,7 @@ def create_app(db_path: str, mode: str = "paper") -> FastAPI:
                 "FROM executions ORDER BY ts DESC LIMIT 25")
 
         realized_total = sum(c["realized_pnl"] or 0.0 for c in settled)
+        now = datetime.now(timezone.utc)
 
         # --- pending signals (hero) ---
         def _sig_row(s):
@@ -191,16 +219,22 @@ def create_app(db_path: str, mode: str = "paper") -> FastAPI:
                     f"<button class='rej'>Reject</button></form>")
             else:
                 acts = "<span class='dim tiny'>sending…</span>"
+            # stake = what you'd actually copy (the configured default); the
+            # payoff is computed at that stake and this signal's price.
+            stake = s.get("proposed_size_usdc") or default_usdc
+            p = float(s["price"] or 0.0)
+            win = stake * (1 - p) / p if p > 0 else 0.0
             return (
                 f"<tr><td>{_market_cell(s['market_id'], titles)}</td>"
                 f"<td><span class='side'>{_esc(s['side'])}</span> {con}</td>"
                 f"<td class='r'>{_meter(s['price'])}</td>"
                 f"<td class='num dim'>{_short(s['source_address'])}</td>"
-                f"<td class='r'>{_money(s.get('proposed_size_usdc') or 0)}</td>"
-                f"<td class='num dim'>{_t(s['created_at'])}</td>"
+                f"<td class='r'>{_money(stake)}</td>"
+                f"<td class='r'>{_winrisk(win, stake)}</td>"
+                f"<td class='num dim'>{_age(s['created_at'], now)}</td>"
                 f"<td class='r'>{acts}</td></tr>")
         pending_body = ("".join(_sig_row(s) for s in pending) if pending else
-                        "<tr><td colspan=7 class='empty'>No pending signals — "
+                        "<tr><td colspan=8 class='empty'>No pending signals — "
                         "you're caught up.</td></tr>")
 
         # --- tracked accounts ---
@@ -224,14 +258,17 @@ def create_app(db_path: str, mode: str = "paper") -> FastAPI:
         # --- open positions ---
         def _pos_row(p):
             m, sd, src, sh, u, ep = p
+            # if this side resolves YES you redeem shares*$1; cost u is at risk
+            win = float(sh or 0) - float(u or 0)
             return (f"<tr><td>{_market_cell(m, titles)}</td>"
                     f"<td><span class='side'>{_esc(sd)}</span></td>"
                     f"<td class='num dim'>{_short(src)}</td>"
                     f"<td class='r num'>{sh:g}</td>"
                     f"<td class='r'>{_money(u)}</td>"
+                    f"<td class='r'>{_winrisk(win, u)}</td>"
                     f"<td class='r'>{_meter(ep)}</td></tr>")
         pos_body = ("".join(_pos_row(p) for p in positions) if positions else
-                    "<tr><td colspan=6 class='empty'>No open copies.</td></tr>")
+                    "<tr><td colspan=7 class='empty'>No open copies.</td></tr>")
 
         # --- settled (outcomes) ---
         def _set_row(c):
@@ -249,7 +286,7 @@ def create_app(db_path: str, mode: str = "paper") -> FastAPI:
         exec_body = ("".join(
             f"<tr><td class='num dim'>{md}</td><td class='num'>{ac}</td>"
             f"<td class='r'>{_money(u)}</td><td class='r num dim'>{pr}</td>"
-            f"<td class='num'>{rs}</td><td class='num dim'>{_t(ts)}</td></tr>"
+            f"<td class='num'>{rs}</td><td class='num dim'>{_age(ts, now)}</td></tr>"
             for (md, ac, u, pr, rs, ts) in execs) if execs else
             "<tr><td colspan=6 class='empty'>No executions yet.</td></tr>")
 
@@ -280,7 +317,8 @@ def create_app(db_path: str, mode: str = "paper") -> FastAPI:
     <div class=phead><h2>Pending signals</h2>
       <span class=ct>{len(pending)}</span></div>
     <table><thead><tr><th>Market</th><th>Side</th><th class=r>Prob</th>
-      <th>Source</th><th class=r>Size</th><th>At</th><th class=r>Action</th>
+      <th>Source</th><th class=r>Stake</th><th class=r>Win / Risk</th>
+      <th>Age</th><th class=r>Action</th>
       </tr></thead><tbody>{pending_body}</tbody></table>
   </section>
   <section class=panel>
@@ -295,8 +333,8 @@ def create_app(db_path: str, mode: str = "paper") -> FastAPI:
       <div class=phead><h2>Open copies</h2>
         <span class=ct>{len(positions)}</span></div>
       <table><thead><tr><th>Market</th><th>Side</th><th>Source</th>
-        <th class=r>Shares</th><th class=r>Cost</th><th class=r>Entry</th>
-        </tr></thead><tbody>{pos_body}</tbody></table>
+        <th class=r>Shares</th><th class=r>Cost</th><th class=r>Win / Risk</th>
+        <th class=r>Entry</th></tr></thead><tbody>{pos_body}</tbody></table>
     </section>
     <section class=panel>
       <div class=phead><h2>Settled · outcomes</h2>
@@ -308,7 +346,7 @@ def create_app(db_path: str, mode: str = "paper") -> FastAPI:
   <section class=panel>
     <div class=phead><h2>Executions</h2></div>
     <table><thead><tr><th>Mode</th><th>Action</th><th class=r>Size</th>
-      <th class=r>Price</th><th>Result</th><th>At</th></tr></thead>
+      <th class=r>Price</th><th>Result</th><th>Age</th></tr></thead>
       <tbody>{exec_body}</tbody></table>
   </section>
 </main></div></body></html>"""
