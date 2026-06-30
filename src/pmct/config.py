@@ -26,7 +26,10 @@ class Settings(BaseSettings):
     # before going live once you've seen which accounts/signals are worth copying.
     large_trade_min_usdc: float = 1000.0    # discovery: min trade notional to seed a candidate
     large_trade_pages: int = 1              # discovery: pages of /trades to scan (wider pool)
-    exclude_categories: str = "sports"      # comma-separated market tags to skip (e.g. sports)
+    # category policy (comma-separated tags). include = allow-list (keep ONLY
+    # these analytical/insider categories); exclude = block-list.
+    include_categories: str = "politics,economy,geopolitics,crypto,business"
+    exclude_categories: str = ""
     min_entry_source_usdc: float = 250.0    # ignore source entries below this notional
     consensus_n: int = 2                    # >=N tracked accounts => consensus boost
     scorer_min_resolved: int = 5            # min resolved markets to be rankable
