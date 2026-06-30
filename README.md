@@ -79,10 +79,12 @@ python -m pmct.backtest run    # phase 2: replay -> per-(mode,lag,haircut) cells
 - ROI is over **peak concurrent capital**; a coverage report shows markets dropped
   (unresolvable) vs retained, by count and volume.
 
-**One integration point before a real run:** `bt_price_series` is keyed by CLOB token id
-(set during fetch), so the `run` `token_key(market_id, side)` must resolve the same token id
-(map via `ClobAPI.token_id` and cache it). The current `run` CLI uses a placeholder key for
-the test path — wire the real mapping before trusting live numbers.
+The `(market, side) → CLOB token id` mapping is cached during fetch (`bt_token_map`) and read
+by the `run` CLI, so the backtest replays against the real price series end-to-end. Markets
+that aren't resolvable on CLOB (empty/odd outcome, delisted) are skipped during fetch and
+counted in the coverage report. The main remaining limit is **`/activity` history depth**: a
+meaningful run needs candidates whose markets have already *resolved*, so widen the candidate
+set / window if the coverage report shows mostly open (unresolved) markets.
 
 ## Known follow-ups
 
